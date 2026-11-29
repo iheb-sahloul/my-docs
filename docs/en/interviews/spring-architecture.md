@@ -2632,6 +2632,39 @@ Window<Order> win   = repo.findFirst20ByStatusOrderByIdAsc(OPEN, ScrollPosition.
 Window<Order> next  = repo.findFirst20ByStatusOrderByIdAsc(OPEN, win.positionAt(win.size() - 1));
 ```
 
+### Architecture
+
+#### R23. Why use hexagonal architecture, and what are its advantages? {#why-hexagonal-architecture-advantages}
+**Answer:** Hexagonal (ports & adapters, [Q7](#hexagonal-ports-adapters-architecture-problem)) puts the business logic at the center and makes every technical detail (HTTP, database, Kafka, external APIs) a pluggable **adapter** behind a **port** (interface) owned by the domain. Dependencies point **inward**: infrastructure depends on the domain, never the reverse. You use it so the business rules, the part that actually carries value and changes for business reasons, are isolated from the parts that change for technical reasons.
+
+**Advantages:**
+
+- **Testability**: use cases are unit-tested with plain Java and in-memory fakes, no Spring context, no database, no Testcontainers; tests run in milliseconds.
+- **Swappable infrastructure**: change Postgres → MongoDB, REST → Kafka, or one payment provider → another by writing a new adapter; the domain doesn't change.
+- **Framework independence**: a Spring Boot 2 → 3 upgrade (`javax` → `jakarta`) or a JPA change touches adapters only, not business rules.
+- **Several entry points, one use case**: REST controller, Kafka listener, batch job and CLI all call the same `PlaceOrder` use case, so no duplicated logic.
+- **Explicit dependencies and boundaries**: ports document exactly what the domain needs from the outside world; easy to enforce with ArchUnit.
+- **Defer technical decisions**: start with an in-memory adapter, pick the real database later.
+- **Maintainability**: business code reads like the business (no annotations, no `HttpServletRequest`), so onboarding and refactoring are easier.
+
+**What you pay:** more interfaces, packages and mapping (domain ↔ JPA entity ↔ DTO), more boilerplate; it's overkill for a simple CRUD service with almost no business rules.
+
+**Example:**
+
+```java
+// Unit test of the use case: no Spring, no DB, runs in milliseconds.
+class PlaceOrderTest {
+    @Test void savesOrder() {
+        var orders = new InMemoryOrderRepository();      // outbound adapter for tests
+        new PlaceOrder(orders).handle(cartWithOneItem());
+        assertThat(orders.all()).hasSize(1);
+    }
+}
+// In production the same PlaceOrder gets JpaOrderRepository injected by Spring.
+```
+
+**Why it's a trap:** reciting "ports and adapters" isn't enough. Name the concrete benefits (fast tests, swapping an adapter, painless framework upgrades), the cost (mapping, more classes), and when you would **not** use it (thin CRUD). It combines well with microservices: each service can be hexagonal inside. See [Q36](#structure-hexagonal-spring-boot-application) for the package layout and [Q40](#migrate-existing-monolith-hexagonal-architecture) for an incremental migration.
+
 ## 🎤 Oral quiz
 
 Ten questions picked across the levels. Answer each **aloud in 2–3 minutes** without looking, structuring it as context → options → decision → trade-offs. Then open the linked question and score yourself: **0** blank · **1** definition only · **2** plus an example · **3** plus trade-offs and a pitfall. Below 24/30, redo the weak ones after two weeks. Questions and scenarios are in the sections above.
