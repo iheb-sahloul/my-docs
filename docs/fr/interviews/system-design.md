@@ -2264,6 +2264,32 @@ Questions rapportées d'entretiens réels, regroupées par sujet. Chacune a une 
 #### R28. Concevoir une architecture de bout en bout pour une application microservices réelle. {#end-to-end-microservices-architecture}
 **Réponse :** La dérouler de haut en bas. **Bord** : CDN + WAF → API gateway (TLS, authentification, rate limiting). **Services** : contextes délimités (utilisateurs, catalogue, commandes, paiements, notifications), chacun avec **sa propre base** (database-per-service), sans état et conteneurisés sur Kubernetes (HPA, probes readiness/liveness). **Communication** : REST/gRPC pour les requêtes qui attendent une réponse, **événements Kafka** pour les changements d'état (outbox pour la fiabilité, consommateurs idempotents, sagas pour les workflows inter-services). **Données** : PostgreSQL par service, cache Redis, moteur de recherche, stockage objet pour les fichiers. **Résilience** : timeouts, retries avec backoff, circuit breakers, bulkheads, dégradation gracieuse. **Sécurité** : OAuth2/OIDC à la gateway, mTLS ou mesh entre services, gestionnaire de secrets. **Livraison** : pipelines CI/CD par service, conteneurs, GitOps, releases canary. **Observabilité** : logs structurés avec IDs de corrélation, métriques (RED), traces distribuées (OpenTelemetry), alertes basées sur les SLO. Annoncer les compromis : commencer avec peu de services plus gros ; chaque service de plus coûte en exploitation.
 
+#### R43. Pourquoi utiliser une architecture microservices, et quels sont ses avantages (et ce qu'on paie en échange) ? {#why-microservices-architecture-advantages}
+**Réponse :** Les microservices découpent une application en petits services, chacun construit autour d'une **capacité métier** (un bounded context : commandes, paiements, catalogue), avec **sa propre base de données**, déployé indépendamment et communiquant par le réseau (REST, gRPC, événements). On le choisit surtout pour des raisons **organisationnelles** : plusieurs équipes doivent livrer sans s'attendre (loi de Conway), et certaines parties du système ont des besoins de charge ou de fiabilité très différents.
+
+**Avantages :**
+
+- **Déploiement indépendant** : une équipe livre son service plusieurs fois par jour sans release globale ; des déploiements plus petits = rayon d'impact réduit et rollback plus simple.
+- **Scalabilité indépendante** : on scale uniquement la partie chaude (10 pods checkout, 2 pods back-office) au lieu de répliquer tout le monolithe.
+- **Isolation des pannes** : un crash ou une fuite mémoire dans les recommandations ne tue pas le checkout (avec timeouts, circuit breakers, bulkheads : R1–R3).
+- **Autonomie et ownership des équipes** : une équipe possède un service de bout en bout (« you build it, you run it ») ; frontières claires, moins de conflits de merge.
+- **Liberté technologique** : le bon outil par service (Java pour les paiements, Python pour le ML, Elasticsearch pour la recherche) et montée de version des frameworks service par service.
+- **Bases de code plus petites** : plus faciles à comprendre, builds et tests plus rapides, onboarding plus rapide.
+- **Résilience au changement** : un service peut être réécrit ou remplacé derrière son API sans toucher aux autres.
+
+**Ce qu'on paie (toujours le dire) :** latence réseau et pannes partielles, **données distribuées** (pas de jointures ni de transactions ACID inter-services → sagas, outbox, cohérence à terme), **ops** lourdes (CI/CD par service, Kubernetes, service discovery, gateway), **observabilité** obligatoire (tracing, correlation IDs), tests de bout en bout et versionnement des contrats plus difficiles.
+
+**Exemple :**
+
+```text
+E-commerce pendant le Black Friday : trafic checkout x20, back-office stable.
+Monolithe -> tout scaler x20 (gaspillage), un bug dans le reporting peut faire tomber le checkout.
+Services  -> autoscaling du seul checkout + paiement ; le reporting peut crasher, les commandes passent ;
+             l'équipe paiements déploie un correctif à 14h sans attendre l'équipe catalogue.
+```
+
+**Pourquoi c'est un piège :** ne citer que les avantages fait junior. Une réponse senior donne les avantages **et** les coûts, relie le choix à une contrainte réelle (taille des équipes, scalabilité indépendante, contention sur les déploiements), et dit que le choix par défaut est un **monolithe modulaire** découpé plus tard selon des frontières éprouvées ([Q32](#monolith-better-choice-microservices-real), [Q48](#extract-service-monolith-disrupting-users)).
+
 ### Paiements / virement de fonds
 
 #### R7. Concevez un système de virement capable de gérer des millions de transactions. {#design-fund-transfer-system-capable}

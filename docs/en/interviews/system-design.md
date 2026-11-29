@@ -2236,6 +2236,32 @@ Questions reported from real interviews, grouped by topic. Each has a short mode
 #### R28. Design an end-to-end architecture for a real-world microservices application. {#end-to-end-microservices-architecture}
 **Answer:** Walk it top-down. **Edge**: CDN + WAF → API gateway (TLS, auth, rate limit). **Services**: bounded contexts (users, catalogue, orders, payments, notifications), each owning its **own database** (database-per-service), stateless and containerised on Kubernetes (HPA, readiness/liveness probes). **Communication**: REST/gRPC for queries that need an answer, **events on Kafka** for state changes (outbox for reliability, idempotent consumers, sagas for cross-service workflows). **Data**: PostgreSQL per service, Redis cache, search engine for search, object storage for files. **Resilience**: timeouts, retries with backoff, circuit breakers, bulkheads, graceful degradation. **Security**: OAuth2/OIDC at the gateway, mTLS or a mesh between services, secrets manager. **Delivery**: CI/CD pipelines per service, containers, GitOps, canary releases. **Observability**: structured logs with correlation IDs, metrics (RED), distributed traces (OpenTelemetry), SLO-based alerts. State the trade-offs: start with fewer, larger services; every extra service adds operational cost.
 
+#### R43. Why use a microservices architecture, and what are its advantages (and what do you pay for them)? {#why-microservices-architecture-advantages}
+**Answer:** Microservices split one application into small services, each built around a **business capability** (a bounded context: orders, payments, catalogue), with its **own database**, deployed independently and talking over the network (REST, gRPC, events). You choose it mainly for **organisational** reasons: several teams need to ship without waiting on each other (Conway's law), and parts of the system have very different load or reliability needs.
+
+**Advantages:**
+
+- **Independent deployment**: a team ships its service many times a day without a global release train; smaller deploys mean smaller blast radius and easier rollback.
+- **Independent scaling**: scale only the hot part (10 checkout pods, 2 back-office pods) instead of replicating the whole monolith.
+- **Fault isolation**: a crash or memory leak in recommendations doesn't kill checkout (with timeouts, circuit breakers, bulkheads: R1–R3).
+- **Team autonomy and ownership**: one team owns one service end to end ("you build it, you run it"); clear boundaries, fewer merge conflicts.
+- **Technology freedom**: pick the right tool per service (Java for payments, Python for ML, Elasticsearch for search) and upgrade frameworks service by service.
+- **Smaller codebases**: easier to understand, faster builds and tests, faster onboarding.
+- **Resilience to change**: a service can be rewritten or replaced behind its API without touching the others.
+
+**What you pay (always say it):** network latency and partial failures, **distributed data** (no cross-service joins or ACID transactions → sagas, outbox, eventual consistency), heavy **ops** (CI/CD per service, Kubernetes, service discovery, gateway), mandatory **observability** (tracing, correlation IDs), harder end-to-end testing and contract versioning.
+
+**Example:**
+
+```text
+E-commerce on Black Friday: checkout traffic x20, back-office flat.
+Monolith  -> scale everything x20 (wasteful), one bug in reporting can take checkout down.
+Services  -> autoscale only checkout + payment; reporting can crash, orders keep flowing;
+             the payments team deploys a fix at 14:00 without waiting for the catalogue team.
+```
+
+**Why it's a trap:** listing only the advantages sounds junior. A senior answer gives the advantages **and** the costs, ties the choice to a real constraint (team size, independent scaling, deploy contention), and says the default is a **modular monolith** split later along proven boundaries ([Q32](#monolith-better-choice-microservices-real), [Q48](#extract-service-monolith-disrupting-users)).
+
 ### Payments / fund transfer
 
 #### R7. Design a fund transfer system capable of handling millions of transactions. {#design-fund-transfer-system-capable}

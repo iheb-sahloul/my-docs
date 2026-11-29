@@ -2646,6 +2646,39 @@ Window<Order> win   = repo.findFirst20ByStatusOrderByIdAsc(OPEN, ScrollPosition.
 Window<Order> next  = repo.findFirst20ByStatusOrderByIdAsc(OPEN, win.positionAt(win.size() - 1));
 ```
 
+### Architecture
+
+#### R23. Pourquoi utiliser l'architecture hexagonale, et quels sont ses avantages ? {#why-hexagonal-architecture-advantages}
+**Réponse :** L'architecture hexagonale (ports & adapters, [Q7](#hexagonal-ports-adapters-architecture-problem)) place la logique métier au centre et fait de chaque détail technique (HTTP, base de données, Kafka, API externes) un **adapter** interchangeable derrière un **port** (interface) qui appartient au domaine. Les dépendances pointent **vers l'intérieur** : l'infrastructure dépend du domaine, jamais l'inverse. On l'utilise pour isoler les règles métier, la partie qui porte la valeur et qui change pour des raisons métier, des parties qui changent pour des raisons techniques.
+
+**Avantages :**
+
+- **Testabilité** : les use cases sont testés unitairement en Java pur avec des fakes en mémoire, sans contexte Spring, sans base, sans Testcontainers ; les tests tournent en millisecondes.
+- **Infrastructure interchangeable** : passer de Postgres à MongoDB, de REST à Kafka, ou d'un fournisseur de paiement à un autre en écrivant un nouvel adapter ; le domaine ne change pas.
+- **Indépendance vis-à-vis du framework** : une montée Spring Boot 2 → 3 (`javax` → `jakarta`) ou un changement JPA ne touche que les adapters, pas les règles métier.
+- **Plusieurs points d'entrée, un seul use case** : contrôleur REST, listener Kafka, job batch et CLI appellent tous le même use case `PlaceOrder`, donc pas de logique dupliquée.
+- **Dépendances et frontières explicites** : les ports documentent exactement ce dont le domaine a besoin du monde extérieur ; facile à faire respecter avec ArchUnit.
+- **Décisions techniques différées** : commencer avec un adapter en mémoire, choisir la vraie base plus tard.
+- **Maintenabilité** : le code métier se lit comme le métier (pas d'annotations, pas de `HttpServletRequest`), donc onboarding et refactoring plus simples.
+
+**Ce qu'on paie :** plus d'interfaces, de packages et de mapping (domaine ↔ entité JPA ↔ DTO), plus de boilerplate ; c'est excessif pour un simple service CRUD presque sans règles métier.
+
+**Exemple :**
+
+```java
+// Test unitaire du use case : pas de Spring, pas de base, quelques millisecondes.
+class PlaceOrderTest {
+    @Test void savesOrder() {
+        var orders = new InMemoryOrderRepository();      // adapter sortant pour les tests
+        new PlaceOrder(orders).handle(cartWithOneItem());
+        assertThat(orders.all()).hasSize(1);
+    }
+}
+// En production, Spring injecte JpaOrderRepository dans le même PlaceOrder.
+```
+
+**Pourquoi c'est un piège :** réciter « ports et adapters » ne suffit pas. Citez les bénéfices concrets (tests rapides, changement d'adapter, montées de framework sans douleur), le coût (mapping, plus de classes), et quand vous ne l'utiliseriez **pas** (CRUD fin). Elle se combine bien avec les microservices : chaque service peut être hexagonal à l'intérieur. Voir [Q36](#structure-hexagonal-spring-boot-application) pour l'organisation des packages et [Q40](#migrate-existing-monolith-hexagonal-architecture) pour une migration incrémentale.
+
 ## 🎤 Quiz oral
 
 Dix questions réparties sur les niveaux. Répondez à chacune **à voix haute en 2–3 minutes**, sans regarder, en structurant : contexte → options → décision → compromis. Ouvrez ensuite la question et notez-vous : **0** vide · **1** définition seule · **2** plus un exemple · **3** plus compromis et piège. Sous 24/30, refaites les points faibles après deux semaines. Les questions et scénarios sont dans les sections ci-dessus.
