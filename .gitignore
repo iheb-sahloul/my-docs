@@ -5,3 +5,5 @@ build/
 
 # Personal, untracked notes
 mkdocs.local.yml
+postgres-test/
+scripts/mock_qcm.py
