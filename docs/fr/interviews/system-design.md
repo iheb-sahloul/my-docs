@@ -1,37 +1,595 @@
 # System Design
 
-> Méthode d'entretien, ordres de grandeur, briques de base, cohérence, scaling, fiabilité, sécurité, conceptions complètes et scénarios d'incident. Nouveau sur le sujet ? Commencez par [les six problèmes](#p0).
+Ce module est ordonné comme un **parcours d'apprentissage** : commencez au début si vous débutez, allez directement à un sujet si vous révisez. Chaque sujet commence par une image simple, puis va de la question de base (🟢) au piège posé aux seniors (🟡) et à la question experte / ouverte (🔴).
 
-## 🧭 Les six problèmes (point de départ)
+**Légende :** 🟢 fondamentaux · 🟡 piège senior · 🔴 expert / ouvert. `Q` = question détaillée, `S` = scénario réel, `R` = question rapportée d'un vrai entretien, `E` = exercice. Un sigle inconnu ? Voir le [glossaire](#glossary).
 
-### La carte {#p0}
+**Exemple fil rouge :** une petite boutique en ligne, avec des produits, des commandes et des paiements.
 
-Presque toute question de system design est l'un de **six problèmes**. Nommez d'abord le symptôme, puis choisissez l'outil. Ne choisissez pas l'outil en premier (« ajoutons Kafka ! ») : c'est ainsi qu'on sur-conçoit une architecture.
+```mermaid
+flowchart LR
+  C[Client : navigateur ou appli] --> S[Serveur de la boutique] --> DB[(Base de données)]
+```
 
-| Symptôme | Problème | Outils |
+Ce schéma représente toute la boutique le premier jour. Chaque sujet ci-dessous ajoute une boîte ou une règle, et explique pourquoi.
+
+## 🧭 Parcours d'apprentissage
+
+Suivez les sujets dans cet ordre ; chacun s'appuie sur les précédents.
+
+1. [Qu'est-ce que le system design](#topic-method)
+2. [Le voyage d'une requête](#topic-network)
+3. [Chiffres et estimation](#topic-numbers)
+4. [Disponibilité](#topic-availability)
+5. [Grandir à partir d'un seul serveur](#topic-scaling)
+6. [La porte d'entrée : load balancer et gateway](#topic-front-door)
+7. [Stocker les données](#topic-storage)
+8. [Cache et CDN](#topic-caching)
+9. [Réplication et cohérence](#topic-replication)
+10. [Partitionnement et sharding](#topic-partitioning)
+11. [Traitement asynchrone](#topic-async)
+12. [Mises à jour en temps réel](#topic-realtime)
+13. [Recherche](#topic-search)
+14. [Fiabilité](#topic-reliability)
+15. [Coordination distribuée](#topic-coordination)
+16. [Styles d'architecture](#topic-architecture)
+17. [Exploitation et régions](#topic-operations)
+18. [Sécurité](#topic-security)
+19. [Exercices de conception](#topic-design)
+
+Entraînez-vous ensuite avec les [scénarios réels](#scenarios), les [questions rapportées](#reported), les [exercices](#exercises), le [quiz oral](#oral-quiz) et l'[aide-mémoire](#cheat-sheet).
+
+## 🗺️ La carte : six problèmes {#p0}
+
+Presque toute question de system design est l'un de **six problèmes**. Nommez d'abord le symptôme, puis choisissez l'outil. Ne choisissez pas les outils d'abord (« ajoutons Kafka ! ») : c'est ainsi qu'on sur-conçoit.
+
+| Symptôme | Problème | Outils (du moins cher au plus lourd) | Sujet |
+|---|---|---|---|
+| Trop de lectures ? | Passer les lectures à l'échelle | Index en base, cache, réplicas en lecture | [7](#topic-storage), [8](#topic-caching), [9](#topic-replication) |
+| Trop d'écritures ? | Passer les écritures à l'échelle | Batching, écritures asynchrones, sharding | [10](#topic-partitioning), [11](#topic-async) |
+| Mises à jour en direct ? | Temps réel | Long polling, server-sent events, WebSockets | [12](#topic-realtime) |
+| Tâches lentes ? | Traitements en arrière-plan | File de messages, pool de workers | [11](#topic-async) |
+| Des pannes vont arriver ? | Fiabilité | Retries + backoff, idempotence, circuit breaker | [14](#topic-reliability) |
+| Lectures et écritures se gênent ? | Les séparer | CQRS | [16](#topic-architecture) |
+
+Trois règles :
+
+- **Mesurez avant de corriger.** « C'est lent » n'est pas un symptôme. « La requête `orders` prend 2 s et s'exécute 800 fois par seconde » en est un.
+- **Commencez par l'outil le moins cher** (un index avant un cache, un cache avant un réplica, un réplica avant le sharding).
+- **Chaque outil a un prix.** Les caches se périment, les réplicas prennent du retard, les files dupliquent, les shards compliquent les requêtes.
+
+### Un exemple : la boutique pendant le Black Friday {#p7}
+
+Les problèmes d'une boutique en ligne le jour du « Black Friday », chacun relié au bon problème :
+
+| Ce qui casse | Problème | Premier correctif |
 |---|---|---|
-| Trop de lectures ? | Passer les lectures à l'échelle | Cache, réplicas en lecture, index en base |
-| Trop d'écritures ? | Passer les écritures à l'échelle | Batching, sharding, écritures asynchrones |
-| Mises à jour en direct ? | Temps réel | WebSockets, server-sent events, long polling |
-| Tâches lentes ? | Jobs en arrière-plan | File de messages, pool de workers |
-| Ça va forcément tomber en panne ? | Fiabilité | Retries + backoff, idempotence, circuit breaker |
-| Lectures et écritures se gênent ? | Les séparer | CQRS |
+| Pages produit lentes, CPU BD à 90 % sur des `SELECT` | Lectures | index sur `category_id`, cache des pages produit (TTL 5 min + jitter) |
+| Les insertions de commandes s'empilent pendant les soldes | Écritures | batcher les événements analytiques, les mettre en file (asynchrone) |
+| « Votre commande est en préparation » demande un statut en direct | Temps réel | SSE sur la page commande |
+| L'e-mail de confirmation + la facture PDF ralentissent le paiement | Tâches lentes | file + pool de workers, renvoyer `202` |
+| Le prestataire de paiement expire parfois | Fiabilité | timeout + backoff/jitter, clé d'idempotence, circuit breaker avec repli « réessayez plus tard » |
+| Les rapports bloquent les paiements | Séparer | modèle de lecture / réplica pour les rapports (CQRS niveau 1–2) |
 
-Règles de base pour un junior :
+Notez qu'aucun problème n'a demandé *tous* les outils. Corrigez celui que vous pouvez mesurer, puis mesurez à nouveau.
 
-- **Mesurez avant de corriger.** « C'est lent » n'est pas un symptôme. « La requête `orders` prend 2 s et tourne 800 fois par seconde » en est un.
-- **Commencez par l'outil le moins cher de chaque liste** (un index avant un cache, un cache avant un réplica, un réplica avant le sharding). Les listes ci-dessus vont à peu près du moins cher au plus cher.
-- **Chaque outil a un prix.** Les caches deviennent périmés, les réplicas ont du retard, les files dupliquent, les shards compliquent les requêtes. Chaque section ci-dessous donne le prix (pièges) et l'étape suivante (évolutions).
+## 📘 Sujets essentiels (débutant → expert)
 
-Vocabulaire : **RPS** = requêtes par seconde. **TTL** = time-to-live, durée de vie d'une entrée de cache. **BD** = base de données. **p99** = la latence que 99 % des requêtes ne dépassent pas.
+### 1. Qu'est-ce que le system design {#topic-method}
 
-### P1. Trop de lectures → passer les lectures à l'échelle {#p1}
+**Imaginez :** le plan d'un architecte avant de construire une maison. On demande qui y vivra et avec quel budget, on dessine les pièces, puis on décide où passent les tuyaux. On ne commence pas par acheter des briques.
 
-**Symptôme.** Le CPU de la base est élevé, les pages ralentissent aux heures de pointe, et la plupart des requêtes sont des `SELECT`. Pensez à une bibliothèque avec un seul guichet : 1 000 personnes demandent « où est le livre X ? » et le bibliothécaire est submergé. Les solutions : afficher les réponses sur un tableau (cache), embaucher d'autres bibliothécaires qui ont chacun une copie du catalogue (réplicas), et ranger les rayons pour que personne n'ait à parcourir toutes les allées (index).
+#### Q1. 🟢 Qu'est-ce que le system design ? {#what-is-system-design}
 
-**Ordre d'essai :** index → cache → réplicas. Ne sautez pas l'index : il est gratuit et règle souvent tout le problème.
+**Réponse :**
 
-#### 1. Index en base
+- Le **system design** (conception de systèmes) consiste à décider de quelles pièces un logiciel a besoin (serveurs, bases, files...), comment elles se parlent, et pourquoi.
+- Le but est un système qui fait le travail, reste disponible, reste assez rapide et coûte un prix raisonnable.
+- Il n'y a pas une seule bonne réponse. Chaque choix est un **compromis** : on gagne quelque chose et on paie quelque chose.
+
+**Exemple :** pour la boutique, « afficher un produit » demande un serveur et une base. « Afficher un produit à 100 000 personnes à la fois, même si un serveur meurt » demande en plus plusieurs serveurs, un load balancer et un cache.
+
+#### Q2. 🟢 Quelle est la différence entre exigences fonctionnelles et non fonctionnelles ? {#functional-non-functional-requirements}
+
+**Réponse :**
+
+- Les exigences **fonctionnelles** : *ce que* fait le système (« un client peut passer commande »).
+- Les exigences **non fonctionnelles** : *à quel niveau* il le fait : combien d'utilisateurs, à quelle vitesse, combien de temps il peut être en panne, quelle fraîcheur des données, à quel coût.
+- Les premières donnent l'API et les données. Les secondes décident de l'architecture.
+
+**Exemple :**
+
+```text
+Fonctionnel :      parcourir les produits, ajouter au panier, payer, suivre la commande
+Non fonctionnel :  10 000 commandes/jour, pages en moins de 300 ms, disponible à 99,9 %,
+                   ne jamais débiter deux fois, un prix peut avoir 1 minute de retard
+```
+
+#### Q3. 🟢 Quelles étapes suivez-vous dans un entretien de system design, et comment répartissez-vous les 45 minutes ? {#steps-follow-system-design-interview}
+
+**Réponse :**
+
+Suivez ces étapes, dans cet ordre :
+
+| Étape | Temps | Ce que vous faites |
+|---|---|---|
+| 1. Exigences | 5 min | Demander ce qu'il doit faire (fonctionnel) et à quel niveau (échelle, latence, cohérence, disponibilité) |
+| 2. Estimation | 5 min | Chiffres grossiers : requêtes par seconde, stockage |
+| 3. API et modèle de données | 5 min | Les endpoints et les principales tables |
+| 4. Conception de haut niveau | 10 min | Des boîtes et des flèches |
+| 5. Approfondissement | 15 min | La ou les deux parties qui intéressent l'interviewer |
+| 6. Goulots d'étranglement | 5 min | Ce qui casse en premier, les compromis, la suite |
+
+- Dites vos hypothèses à voix haute (« je suppose 100 M d'utilisateurs par jour, 100 lectures pour 1 écriture »), pour que l'interviewer vous corrige tôt.
+- Menez la conversation. Le but est de montrer une méthode, pas de réciter une architecture apprise par cœur.
+
+Exemple (conception d'un fil d'actualité, 10 premières minutes) :
+
+```text
+Clarify:  "100M DAU, read-heavy 100:1, p99 < 300 ms, a few seconds of staleness OK?"   <- exigences non fonctionnelles d'abord
+Numbers:  100M x 10 views/day = 10^9/day ~ 12k req/s avg, ~50k peak   <- les chiffres décident cache/sharding
+API:      GET /feed?cursor=...&limit=20      POST /posts   <- pagination par curseur (Q7)
+Data:     posts(id, author, body, ts), follows(follower, followee)   <- puis boîtes et flèches (Q12), puis approfondissement
+```
+
+#### Q4. 🟢 Quelle est la différence entre la conception de haut niveau (HLD) et la conception de bas niveau (LLD) ? {#high-level-design-hld-low}
+
+**Réponse :**
+
+- Le **HLD (high-level design)** est la vue d'ensemble : les grandes pièces (serveurs, base, cache, file, CDN) et le trajet d'une requête. Questions : où sont stockées les données, qu'est-ce qui casse en premier quand le trafic monte ?
+- Le **LLD (low-level design)** zoome sur une fonctionnalité : quelle fonction la traite, quelle table et quelle contrainte, que se passe-t-il si l'utilisateur le fait deux fois ?
+- En entretien comme dans un vrai document de conception, on commence par le HLD, puis on descend en LLD sur une ou deux parties.
+
+**Exemple (bouton « like ») :** le HLD dit *où* vivent les likes (app → BDD → cache) ; le LLD décide de la mécanique exacte.
+
+```sql
+-- LLD : la clé primaire rend le double like impossible, le compteur ne bouge que sur un vrai insert
+WITH ins AS (
+  INSERT INTO likes (post_id, user_id) VALUES (:post, :user)
+  ON CONFLICT DO NOTHING RETURNING 1
+)
+UPDATE posts SET like_count = like_count + 1
+WHERE id = :post AND EXISTS (SELECT 1 FROM ins);
+```
+
+### 2. Le voyage d'une requête {#topic-network}
+
+**Imaginez :** envoyer une lettre. Vous cherchez l'adresse (DNS), la poste l'achemine (IP), vous choisissez le recommandé ou la carte postale (TCP ou UDP), et la lettre est écrite dans une langue comprise des deux côtés (HTTP).
+
+#### Q5. 🟢 Que se passe-t-il entre la saisie de l'adresse d'une boutique et l'affichage de la page ? {#request-journey-dns-ip}
+
+**Réponse :**
+
+1. Le **DNS** (Domain Name System), l'annuaire d'Internet, transforme `shop.example.com` en **adresse IP** (le numéro d'une machine sur le réseau).
+2. Le navigateur ouvre une connexion **TCP** vers cette adresse, sur un **port** (443 pour HTTPS).
+3. Une poignée de main **TLS** chiffre la connexion et prouve que le serveur est bien `shop.example.com`.
+4. Le navigateur envoie une requête **HTTP** (`GET /products/42`).
+5. La requête traverse le **CDN** et le **load balancer** jusqu'à un serveur applicatif, qui lit la base et répond.
+6. Le navigateur dessine la page et va chercher images, CSS et JavaScript.
+
+```mermaid
+sequenceDiagram
+  Navigateur->>DNS: où est shop.example.com ?
+  DNS-->>Navigateur: 203.0.113.10
+  Navigateur->>Serveur: poignée de main TCP + TLS
+  Navigateur->>Serveur: GET /products/42
+  Serveur->>Base: SELECT ... WHERE id = 42
+  Base-->>Serveur: ligne
+  Serveur-->>Navigateur: 200 OK + HTML ou JSON
+```
+
+**Exemple :** les réponses DNS sont mises en cache pendant un **TTL** (time to live, durée de vie). Baissez le TTL *avant* de déplacer la boutique sur un nouveau serveur, sinon des clients continueront d'aller à l'ancienne adresse pendant des heures.
+
+#### Q6. 🟢 TCP, UDP, HTTP, HTTPS : à quoi sert chacun ? {#tcp-udp-http-tls}
+
+**Réponse :**
+
+| Nom | Rôle | En clair |
+|---|---|---|
+| **IP** | Transporte des paquets entre machines | L'adresse et l'itinéraire |
+| **TCP** | Flux fiable et ordonné au-dessus d'IP | Le recommandé : les paquets perdus sont renvoyés |
+| **UDP** | Paquets isolés, sans garantie | La carte postale : rapide, peut se perdre. Visio, jeux, DNS |
+| **TLS** | Chiffrement et identité | Une enveloppe scellée avec un expéditeur vérifié |
+| **HTTP** | Format des requêtes et réponses | La langue du web : méthode, URL, en-têtes, corps |
+| **HTTPS** | HTTP dans TLS | Ce que tout site public devrait utiliser |
+
+- **HTTP/1.1** traite une requête à la fois par connexion. **HTTP/2** en envoie beaucoup sur une connexion. **HTTP/3** repose sur **QUIC** (construit sur UDP) : un paquet perdu ne bloque plus les autres requêtes.
+- Ouvrir une connexion coûte des allers-retours, donc les services **réutilisent** les connexions (keep-alive, pools de connexions).
+
+**Exemple :**
+
+```bash
+curl -v https://shop.example.com/products/42
+# * Trying 203.0.113.10:443...        <- TCP vers l'IP renvoyée par le DNS
+# * SSL connection using TLSv1.3      <- TLS
+# > GET /products/42 HTTP/2           <- HTTP
+# < HTTP/2 200
+```
+
+#### Q7. 🟡 REST, gRPC ou GraphQL — comment choisir, et comment paginer une grande liste ? {#rest-grpc-graphql-paginate-large}
+
+**Réponse :**
+
+Ce sont trois façons d'organiser la conversation au-dessus de HTTP :
+
+| Style | Pour quoi | Prix |
+|---|---|---|
+| **REST** | API publiques centrées sur des ressources, faciles à mettre en cache | Formes de réponse fixes |
+| **gRPC** | Appels entre services internes : binaire, typé, streaming, faible latence | Illisible à l'œil, limité dans les navigateurs |
+| **GraphQL** | Beaucoup de clients différents qui veulent chacun leurs champs | Cache plus difficile, il faut limiter les requêtes coûteuses |
+
+Pour les longues listes, utilisez la **pagination par curseur (keyset)** (`WHERE id < :last ORDER BY id DESC LIMIT 20`) plutôt que `OFFSET` :
+
+- `OFFSET` lit puis jette toutes les lignes sautées : les pages profondes ralentissent.
+- `OFFSET` saute ou répète des lignes si les données changent entre deux requêtes.
+
+Plus de détails dans le [module REST API](rest-api.md).
+
+**Exemple :**
+
+```text
+GET /posts?limit=2            -> {"items":[{"id":98},{"id":97}], "next_cursor":"97"}
+GET /posts?limit=2&cursor=97  -> SELECT ... WHERE id < 97 ORDER BY id DESC LIMIT 2   -- recherche d'index, même coût page 1 ou page 10 000
+                                 (a post inserted meanwhile does not shift the pages)
+```
+
+*Voir aussi :* [Persistence Q21](persistence-sql-postgres.md#offset-pagination-get-slower-less) pour la dégradation de `OFFSET` et le fonctionnement de la pagination keyset en SQL.
+
+### 3. Chiffres et estimation {#topic-numbers}
+
+**Imaginez :** cuisiner pour des invités. On ne compte pas les grains de riz, mais il faut savoir s'il y a 4 invités ou 400.
+
+#### Q8. 🟢 Que sont la latence, le débit et les percentiles ? {#latency-throughput-percentiles}
+
+**Réponse :**
+
+- **Latence** : la durée d'une requête.
+- **Débit** (throughput) : le nombre de requêtes par seconde (**RPS** ou **req/s**) que le système traite.
+- **Percentile** : **p99 = 800 ms** signifie que 99 % des requêtes sont plus rapides que 800 ms et 1 % plus lentes. p50 est la médiane.
+- Regardez les percentiles, pas la moyenne : la moyenne cache les malchanceux.
+
+**Exemple :**
+
+```text
+100 requêtes : 99 durent 50 ms, 1 dure 5 s
+moyenne = 99,5 ms   <- semble correct
+p50     = 50 ms
+pire    = 5 s       <- un client a attendu 5 s pour payer
+```
+
+L'autoroute est une bonne image : la latence est la durée de votre trajet, le débit est le nombre de voitures par heure. Près de la capacité maximale, la latence grimpe brutalement.
+
+#### Q9. 🟢 Quels ordres de grandeur faut-il connaître par cœur ? {#back-envelope-numbers-know-heart}
+
+**Réponse :**
+
+Il faut l'ordre de grandeur, pas la précision.
+
+| Quantité | Valeur |
+|---|---|
+| Secondes dans un jour | ~86 400 (≈ 10⁵) |
+| 1 M de requêtes/jour | ≈ 12 req/s en moyenne |
+| Facteur de pointe | 2–10× la moyenne |
+| Lecture RAM | ~100 ns |
+| Lecture aléatoire SSD | ~100 µs |
+| Aller-retour dans le même datacenter | ~0,5 ms |
+| Aller-retour entre continents | ~100–150 ms |
+| Un nœud Postgres | ~1–10 k requêtes simples/s, ~des To de données |
+| Un nœud Redis | ~100 k opérations/s |
+| Serveur applicatif typique (stateless) | ~1–5 k req/s |
+| Enregistrement texte / image / une minute de vidéo | ~1 Ko / ~200 Ko / ~50 Mo |
+
+**DAU** signifie utilisateurs actifs par jour.
+
+**Exemple :** 100 M d'utilisateurs actifs × 10 lectures/jour = 10⁹ lectures/jour ≈ 12k lectures/s en moyenne, ~50k en
+pointe → quelques dizaines de serveurs d'appli plus un cache ; 100 M × 1 post/jour × 1 Ko ≈ 100 Go/jour ≈ 36 To/an de
+texte seul → il faut du sharding ou du stockage objet.
+
+### 4. Disponibilité {#topic-availability}
+
+**Imaginez :** une boutique avec un seul caissier. S'il est malade, la boutique est fermée. Avec deux caissiers, elle reste ouverte, plus lentement.
+
+#### Q10. 🟢 Que veulent dire « trois neuf », SLA, SLO et SLI ? {#availability-nines-sla-slo}
+
+**Réponse :**
+
+- La **disponibilité** est la part du temps (ou des requêtes) pendant laquelle le système fonctionne.
+
+| Disponibilité | Panne par an | Par mois (30 jours) |
+|---|---|---|
+| 99 % (deux neuf) | 3,65 jours | 7,2 h |
+| 99,9 % (trois neuf) | 8,8 h | 43 min |
+| 99,99 % (quatre neuf) | 53 min | 4,3 min |
+| 99,999 % (cinq neuf) | 5 min | 26 s |
+
+- **SLI** (indicateur) : ce que vous mesurez, par exemple la part de requêtes réussies.
+- **SLO** (objectif) : la cible que l'équipe se fixe, par exemple 99,9 %.
+- **SLA** (accord) : la promesse du contrat, avec pénalité. Elle est moins stricte que le SLO.
+- **Budget d'erreur** : ce que le SLO vous laisse casser (0,1 %). Une fois consommé, arrêtez les changements risqués et réparez la fiabilité.
+- Chaque neuf supplémentaire coûte bien plus que le précédent.
+
+**Exemple :** les pièces en chaîne se multiplient. Appli 99,9 % × base 99,9 % × prestataire de paiement 99,9 % = **99,7 %**, pire que chaque pièce seule.
+
+#### Q11. 🟢 Qu'est-ce qu'un point de défaillance unique, et comment la redondance le supprime-t-elle ? {#redundancy-spof-failover}
+
+**Réponse :**
+
+- Un **point de défaillance unique (SPOF)** est une pièce dont la panne arrête tout.
+- La **redondance** consiste à en avoir plusieurs.
+- Le **failover** (basculement) est le passage sur la pièce de secours. Un **health check** (petite requête « es-tu vivant ? ») détecte quand basculer.
+- **Actif-passif** : le secours attend. **Actif-actif** : toutes les copies servent du trafic.
+- **AZ** (zone de disponibilité) : un datacenter séparé dans la même région. Une **région** est une zone géographique. Répartissez les copies entre elles.
+
+```mermaid
+flowchart LR
+  LB[Paire de load balancers] --> A1[Appli, zone A]
+  LB --> A2[Appli, zone B]
+  A1 & A2 --> P[(Base primaire, zone A)]
+  P -. réplication .-> S[(Base de secours, zone B)]
+```
+
+**Exemple :** deux composants en parallèle, chacun disponible à 99 %, ne tombent ensemble que 1 % × 1 % du temps : **99,99 %**. Cela ne vaut que s'ils ne tombent pas pour la même raison (même baie, même mauvais déploiement).
+
+### 5. Grandir à partir d'un seul serveur {#topic-scaling}
+
+**Imaginez :** un food truck qui devient une chaîne. D'abord un plus gros gril, puis un deuxième cuisinier, puis une réserve commune, puis d'autres boutiques.
+
+#### Q12. 🟢 Un serveur unique manque de CPU et de RAM. Décrivez l'évolution de l'architecture. {#single-server-runs-out-cpu}
+
+**Réponse :**
+
+Chaque étape corrige le goulot réellement observé :
+
+1. **Machine plus grosse** (mise à l'échelle verticale) : le moins cher, mais avec un plafond.
+2. **Load balancer + plusieurs serveurs applicatifs** (ils doivent être stateless, voir plus bas).
+3. La base devient la limite : **cache** des lectures fréquentes (Redis), puis **réplicas en lecture**.
+4. Images et fichiers vont dans un **stockage objet + CDN**.
+5. Le travail lent ou en rafales va dans une **file + workers**.
+6. Quand un seul primaire n'encaisse plus les écritures : **sharding**.
+
+L'erreur à éviter est de sauter à l'étape 6 dès le premier jour.
+
+```mermaid
+flowchart LR
+  C[Client] --> CDN
+  C --> LB[Load balancer]
+  LB --> A1[App]
+  LB --> A2[App]
+  A1 & A2 --> R[(Cache Redis)]
+  A1 & A2 --> P[(BD primaire)]
+  P --> RR[(Répliques en lecture)]
+  A1 & A2 --> Q[[File]] --> W[Workers]
+  CDN --> S3[(Stockage objet)]
+```
+
+#### Q13. 🟡 Mise à l'échelle horizontale vs verticale — quel est le vrai compromis ? {#horizontal-vertical-scaling-trade-off}
+
+**Réponse :**
+
+| | Verticale (une plus grosse machine) | Horizontale (plus de machines) |
+|---|---|---|
+| Complexité | Simple : pas de changement de code | Load balancing, données réparties, appels réseau, plus d'exploitation |
+| Limite | La plus grosse machine achetable | Pratiquement aucune |
+| Panne | Une machine = point de défaillance unique | Un nœud peut mourir |
+
+La plupart des systèmes grandissent verticalement tant que c'est raisonnable, puis horizontalement quand le plafond ou le point de défaillance unique devient un vrai problème.
+
+**Exemple :**
+
+```text
+Vertical: db.small -> db.large -> db.2xlarge -> db.8xlarge -> ... -> biggest instance money buys
+          one machine, one failure domain, zero coordination code
+
+Horizontal: 1 node -> 3 nodes -> 20 nodes -> ...
+          needs: a load balancer, a partitioning/sharding scheme, replica consistency,
+          and monitoring for N failure domains instead of one
+```
+
+**Pourquoi c'est un piège :** « Il suffit de passer en horizontal, c'est plus moderne » est la réponse naïve. Nommez ce que cela coûte (partitionnement, cohérence, exploitation), et dites quand une plus grosse machine reste le bon choix.
+
+#### Q14. 🟢 Que signifie pour un service d'être stateless, et pourquoi est-ce important pour la mise à l'échelle et la résilience ? {#service-stateless-matter-scaling-resilience}
+
+**Réponse :**
+
+Un service **stateless** (sans état) ne garde rien sur un utilisateur dans sa mémoire ou son disque entre deux requêtes. Tout ce qu'il lui faut arrive avec la requête (un jeton) ou vient d'un stockage partagé (base, Redis, stockage objet).
+
+N'importe quelle instance peut donc servir n'importe quelle requête, ce qui permet :
+
+- d'ajouter des instances pour encaisser plus,
+- de remplacer une instance plantée sans perdre de données,
+- de déployer une instance à la fois et d'autoscaler librement.
+
+L'état ne disparaît pas ; il passe dans une pièce faite pour le porter. Là où l'état se glisse, et le remède :
+
+| État caché | Remède |
+|---|---|
+| Sessions en mémoire du serveur | Stockage de sessions partagé, ou jeton signé |
+| Fichiers sur le disque local | Stockage objet |
+| Cache in-process différent d'une instance à l'autre | L'accepter, ou utiliser un cache partagé |
+| Tâche planifiée qui tourne sur chaque instance | Un lock ou un leader ([Q63](#isn-distributed-lock-redis-set)) |
+| Connexions WebSocket ouvertes | Un canal pub/sub partagé entre instances |
+
+Un état local est acceptable si le perdre ne coûte que de la vitesse, jamais de l'exactitude.
+
+Pas besoin de sessions collantes : un simple round-robin suffit.
+
+**Exemple :**
+
+```text
+Stateful:   POST /login  -> session kept in app-1's memory
+            next request lands on app-2 -> 401, user logged out   <- sticky sessions nécessaires, un crash perd toutes les sessions
+Stateless:  POST /login  -> signed JWT (or session id stored in Redis)
+            any instance validates it -> kill app-1 at any time, nobody notices
+```
+
+#### Q15. 🟡 Comment fonctionnent l'autoscaling et la planification de capacité ? {#autoscaling-capacity-planning}
+
+**Réponse :**
+
+- **Planification de capacité** : estimer la pointe, diviser par ce qu'une instance encaisse, ajouter une marge.
+- **Autoscaling** : ajouter ou retirer des instances automatiquement d'après un signal (CPU, requêtes par seconde, profondeur de file).
+- Grandir prend des minutes (démarrer la machine, l'application, la chauffer), un pic prend des secondes. Gardez de la réserve, et **pré-scalez** avant les événements connus.
+- Autoscaler l'application n'agrandit pas la base. 50 instances avec 20 connexions chacune ouvrent 1 000 connexions.
+
+**Exemple :**
+
+```text
+Pointe : 3 000 req/s. Une instance : 500 req/s à 60 % de CPU.
+3 000 / 500 = 6 instances, plus 2 de réserve (N+2) = 8
+Règle : ajouter une instance si le CPU moyen > 60 % pendant 2 minutes, en retirer une sous 30 % pendant 10 minutes
+```
+
+### 6. La porte d'entrée : load balancer et gateway {#topic-front-door}
+
+**Imaginez :** l'accueil d'une clinique. Les visiteurs n'entrent pas dans n'importe quel bureau ; l'accueil vérifie qui ils sont et les envoie vers quelqu'un de libre.
+
+#### Q16. 🟢 Qu'est-ce qu'un load balancer, et quel problème précis résout-il ? {#load-balancer-specific-problem-solve}
+
+**Réponse :**
+
+Ajouter un deuxième serveur n'aide que si les requêtes l'atteignent vraiment. Un **load balancer** (répartiteur de charge) se place devant les serveurs et :
+
+- envoie chaque requête à l'un d'eux,
+- cesse d'envoyer du trafic à un serveur en panne.
+
+C'est la première pièce que la plupart des conceptions ajoutent quand elles dépassent un serveur.
+
+**Exemple :**
+
+```nginx
+upstream app {
+    least_conn;   # envoie vers l'instance ayant le moins de connexions actives
+    server 10.0.1.11:8080 max_fails=3 fail_timeout=10s;   # 3 échecs -> retirée de la rotation pendant 10 s
+    server 10.0.1.12:8080 max_fails=3 fail_timeout=10s;
+}
+server { listen 80; location / { proxy_pass http://app; } }
+```
+
+#### Q17. 🟢 Reverse proxy, répartiteur L4 ou L7, et quel algorithme de répartition ? {#reverse-proxy-l4-l7-algorithms}
+
+**Réponse :**
+
+- Un **reverse proxy** se place devant vos serveurs et reçoit les requêtes à leur place : TLS, compression, cache et routage. Un load balancer est un reverse proxy qui répartit la charge.
+- Les répartiteurs **L4** (couche 4) routent des connexions TCP par IP et port : très rapides, aveugles au contenu.
+- Les répartiteurs **L7** (couche 7) lisent HTTP : ils routent par chemin ou en-tête, réessaient et terminent le TLS.
+
+| Algorithme | Comment il choisit | Adapté quand |
+|---|---|---|
+| Round-robin | L'un après l'autre | Les requêtes coûtent à peu près pareil |
+| Pondéré | Les gros serveurs reçoivent plus | Les serveurs diffèrent |
+| Least connections | Le moins occupé | Les durées des requêtes varient |
+| Hachage de l'IP ou d'une clé | Le même client va sur le même serveur | Cache local ou sessions collantes |
+
+Le répartiteur ne doit pas être lui-même un point de défaillance unique : mettez-en deux, ou prenez un service managé.
+
+**Exemple :**
+
+```text
+/api/*     -> serveurs applicatifs  (routage L7 par chemin)
+/images/*  -> stockage objet
+Le TLS se termine au proxy ; l'application reçoit du HTTP simple dans le réseau privé
+```
+
+#### Q18. 🟡 Que centralise une API Gateway, et pourquoi la placer devant une architecture de microservices ? {#api-gateway-centralize-put-front}
+
+**Réponse :**
+
+Une **API gateway** est le point d'entrée unique devant plusieurs services backend. Elle fait une fois ce que chaque service répéterait sinon :
+
+- authentification et autorisation,
+- rate limiting,
+- routage, traduction de protocole, parfois agrégation de plusieurs réponses.
+
+Le prix : c'est une nouvelle pièce critique. Si elle tombe, tous les services derrière sont injoignables. Rendez-la donc redondante et gardez-la **fine** : pas de logique métier.
+
+**Exemple :**
+
+```text
+client -> [API Gateway: authn, rate-limit, route] -> user-service
+                                                    -> order-service
+                                                    -> notification-service
+
+Gateway goes down -> every service behind it becomes unreachable, even though each
+individual service is still healthy on its own.
+```
+
+**Pourquoi c'est un piège :** Les candidats présentent la gateway comme un pur bénéfice (« l'auth au même endroit ! »). Dites ce qui arrive quand la gateway elle-même tombe.
+
+### 7. Stocker les données {#topic-storage}
+
+**Imaginez :** organiser une bibliothèque. Des livres sur des étagères étiquetées (tables), un fichier pour les retrouver (index), et un entrepôt pour les objets encombrants (stockage objet).
+
+#### Q19. 🟢 Comment choisit-on entre une base relationnelle (SQL) et un store NoSQL lors de la conception d'un système ? {#relational-sql-database-nosql-store}
+
+**Réponse :**
+
+Partez de la façon dont vous lirez et écrirez les données, et du niveau d'exactitude requis. Pas de la mode.
+
+Le **relationnel (SQL)** est le choix par défaut pour des données avec des relations et des règles (commandes, paiements, stock) : transactions **ACID**, contraintes, jointures, et requêtes que vous n'aviez pas prévues. Un primaire PostgreSQL avec des réplicas va très loin.
+
+**NoSQL** est une famille ; chaque type répond à une pression :
+
+| Type | Exemple | Pour quoi |
+|---|---|---|
+| Clé-valeur / document | DynamoDB, Redis, MongoDB | Lectures par clé à très grande échelle, schéma souple |
+| Colonnes larges | Cassandra | Très gros volume d'écritures, plusieurs régions, cohérence réglable |
+| Moteur de recherche | Elasticsearch, OpenSearch | Recherche plein texte et à facettes |
+| Graphe | Neo4j | Données très connectées |
+| Séries temporelles | TimescaleDB, InfluxDB | Métriques dans le temps |
+
+Ce qu'on abandonne en général : les requêtes hors du chemin d'accès prévu, les transactions multi-lignes et les clés étrangères. On modélise autour des requêtes et on maintient soi-même les doublons cohérents.
+
+Règle pragmatique : SQL est la **source de vérité** ; ajoutez un stockage spécialisé comme **copie** quand un besoin mesuré apparaît. « Sans schéma » n'est pas un avantage en soi : le schéma existe toujours, dans votre code.
+
+Ne choisissez NoSQL comme stockage **principal** que pour une raison nommable : plus d'écritures ou de données qu'un cluster relationnel n'en supporte, des accès par clé qui n'auront jamais besoin de jointures, ou des écritures depuis plusieurs régions.
+
+**Exemple :**
+
+```text
+orders, payments, inventory     -> PostgreSQL (ACID, FK, joins, ad-hoc reports)
+session by token, rate counters -> Redis (key lookup, sub-ms)
+product search with facets      -> Elasticsearch (derived copy of the SQL data)
+10M writes/s of device events   -> Cassandra / DynamoDB (partition key = device_id)   <- seulement ici on renonce aux jointures et aux transactions
+```
+
+#### Q20. 🟢 Comment modéliser les données, et quand dénormaliser ? {#data-modelling-normalisation}
+
+**Réponse :**
+
+- Listez les objets (client, commande, produit) et leurs relations (un client a plusieurs commandes).
+- **Normaliser** : stocker chaque fait une seule fois. Pas de contradictions, mises à jour faciles, jointures à la lecture.
+- **Dénormaliser** : copier des données pour éviter des jointures. Lectures plus rapides, mais chaque copie doit être mise à jour.
+- Commencez normalisé. Dénormalisez une lecture précise une fois sa lenteur mesurée.
+
+**Exemple :**
+
+```sql
+CREATE TABLE orders (id bigint PRIMARY KEY, customer_id bigint REFERENCES customers, created_at timestamptz);
+CREATE TABLE order_lines (order_id bigint REFERENCES orders, product_id bigint, quantity int,
+                          unit_price numeric);  -- copie voulue : le prix payé ne doit pas changer ensuite
+```
+
+#### Q21. 🟢 Que veulent dire ACID, BASE et niveaux d'isolation ? {#acid-base-isolation}
+
+**Réponse :**
+
+- Une **transaction** regroupe plusieurs changements pour qu'ils réussissent ou échouent ensemble.
+- **ACID** : **A**tomique (tout ou rien), **C**ohérent (les règles restent vraies), **I**solé (les transactions concurrentes ne voient pas le travail à moitié fait des autres), **D**urable (une donnée validée survit à une panne).
+- **BASE** (**B**asically **A**vailable, **S**oft state, **E**ventually consistent) : le style de beaucoup de bases distribuées. Rester disponible et laisser les copies se mettre d'accord un peu plus tard.
+- Les **niveaux d'isolation** règlent la sévérité du « I », du plus faible au plus fort : read uncommitted, read committed (défaut de PostgreSQL), repeatable read, serializable. Plus fort signifie plus sûr, avec plus d'attente ou de reprises.
+
+**Exemple :**
+
+```sql
+BEGIN;
+UPDATE stock SET remaining = remaining - 1 WHERE product_id = 42 AND remaining > 0;  -- 0 ligne : épuisé, rollback
+INSERT INTO orders(customer_id, product_id) VALUES (7, 42);
+COMMIT;  -- les deux ont lieu, ou aucun
+```
+
+Détails et anomalies : [Persistance & SQL](persistence-sql-postgres.md).
+
+#### Q22. 🟢 Comment un index de base de données accélère-t-il les lectures ? {#database-index-reads}
 
 Un index est une structure de recherche triée (souvent un arbre B) que la base maintient à côté de la table, comme l'index à la fin d'un livre. Sans lui, la base lit toutes les lignes (*full table scan*).
 
@@ -53,9 +611,67 @@ EXPLAIN ANALYZE SELECT * FROM users WHERE email = 'ana@example.com';  -- cherche
 - Les fonctions neutralisent les index : `WHERE lower(email) = ...` ignore l'index sur `email`. Créez plutôt un index sur `lower(email)`.
 - `LIKE '%terme'` (joker en tête) ne peut pas utiliser un index classique.
 
-**Évolutions :** index composites et partiels (`WHERE status = 'PENDING'`), index couvrants (incluent les colonnes lues, la table n'est pas touchée), recherche plein texte pour le texte (voir [Q10](#search-feature-fit-design-just)).
+**Évolutions :** index composites et partiels (`WHERE status = 'PENDING'`), index couvrants (incluent les colonnes lues, la table n'est pas touchée), recherche plein texte pour le texte (voir [Q53](#search-feature-fit-design-just)).
 
-#### 2. Cache
+#### Q23. 🟡 B-tree ou arbre LSM : pourquoi certaines bases écrivent-elles mieux ? {#btree-vs-lsm}
+
+**Réponse :** elles organisent différemment les données sur le disque.
+
+| | B-tree (PostgreSQL, MySQL) | Arbre LSM (Cassandra, RocksDB) |
+|---|---|---|
+| Écriture | Modifie les pages sur place : écritures disque aléatoires | Tamponne en mémoire, puis écrit des fichiers triés d'un coup : séquentiel |
+| Lecture | Une descente dans l'arbre | Peut consulter plusieurs fichiers (un filtre de Bloom en écarte la plupart) |
+| Travail de fond | Vacuum, découpage de pages | **Compaction** : fusionne les fichiers |
+| Adapté à | Lectures, transactions, usage général | Écritures massives, événements, séries temporelles |
+
+**Exemple :** les commandes d'une boutique tiennent dans un B-tree. 500 000 clics par seconde appellent un arbre LSM.
+
+#### Q24. 🟢 Stockage fichier, bloc ou objet : où mettre les images ? {#file-block-object-storage}
+
+**Réponse :**
+
+| Type | Ce que c'est | Pour quoi |
+|---|---|---|
+| Bloc (EBS) | Un disque virtuel brut pour une machine | Fichiers de base de données |
+| Fichier (NFS, EFS) | Une arborescence de dossiers partagée | Anciennes applis partageant des fichiers |
+| Objet (S3) | Des fichiers par clé via HTTP, quasi illimité, peu cher | Images, vidéos, sauvegardes, logs |
+
+Ne stockez pas les images dans la base ni sur le disque du serveur applicatif. Mettez-les dans un stockage objet et gardez seulement la **clé** en base.
+
+**Exemple :**
+
+```text
+products(id=42, image_key="products/42/main.jpg")
+envoi :          l'API renvoie une URL pré-signée (permission temporaire), le navigateur envoie direct vers S3
+téléchargement : CDN -> S3
+```
+
+### 8. Cache et CDN {#topic-caching}
+
+**Imaginez :** afficher les réponses aux questions fréquentes sur un panneau à l'accueil de la bibliothèque, au lieu de fouiller les rayons à chaque fois.
+
+#### Q25. 🟢 Qu'est-ce que le caching, et quelle est l'idée de base de l'invalidation du cache ? {#caching-basic-idea-behind-cache}
+
+**Réponse :**
+
+Un **cache** garde une copie des données dans un endroit plus rapide (mémoire, ou près de l'utilisateur), pour ne pas refaire le travail coûteux (requête lente, calcul, appel réseau).
+
+La difficulté est l'**invalidation** : quand la vraie donnée change, la copie doit être mise à jour ou expirée, sinon les utilisateurs voient de l'ancien. Les outils de base :
+
+- **TTL** (time to live) : la copie expire après un moment,
+- supprimer la copie quand la donnée est écrite,
+- une stratégie d'écriture (voir plus bas).
+
+**Exemple :**
+
+```text
+SET product:42 '{"price":19.9}' EX 300   # en cache 5 min : le TTL borne l'obsolescence
+GET product:42   # hit : aucune requête BDD
+-- price changes in the DB (source of truth)
+DEL product:42   # invalidation explicite à l'écriture ; la lecture suivante recharge
+```
+
+#### Q26. 🟢 Comment ajouter un cache à une application ? {#add-cache-aside-to-application}
 
 Un cache garde une copie d'une réponse coûteuse en mémoire rapide (Redis, en processus) pour que la requête suivante évite la base. La recette standard est **cache-aside** : regarder dans le cache, et en cas d'absence lire la BD puis stocker le résultat.
 
@@ -77,14 +693,103 @@ public void updateProduct(Product p) {
 
 **Pièges**
 
-- **Données périmées.** Le cache peut afficher l'ancien prix jusqu'à la fin du TTL ou à la suppression de la clé. Mettez toujours un TTL et décidez quelle péremption est acceptable par type de donnée ([Q7](#caching-basic-idea-behind-cache), [Q17](#invalidate-cached-entry-race-hides)).
+- **Données périmées.** Le cache peut afficher l'ancien prix jusqu'à la fin du TTL ou à la suppression de la clé. Mettez toujours un TTL et décidez quelle péremption est acceptable par type de donnée ([Q25](#caching-basic-idea-behind-cache), [Q29](#invalidate-cached-entry-race-hides)).
 - **Cache stampede.** Une clé populaire expire, 5 000 requêtes ratent en même temps et frappent toutes la BD. Solution : TTL avec jitter (aléa) et verrou « une seule requête recharge » ([S1](#after-deploy-every-cache-entry), [S7](#cache-expiring-hot-key-causes)).
 - **Mettre en cache ce qui est bon marché ou rarement répété** ajoute de la complexité pour rien. Cachez ce qui est *lu souvent, change rarement et coûte cher à calculer*.
 - **Le cache comme seule copie.** Traitez-le comme jetable. Si Redis tombe, l'appli doit continuer (plus lentement) — voir [R17](#redis-cache-crashes-unexpectedly-application).
 
-**Évolutions :** stratégies write-through / write-behind ([Q26](#cache-aside-write-write-behind)), un CDN pour le contenu statique ou partagé ([Q27](#cdn-solve-help)), un cache à deux niveaux (en processus + Redis).
+**Évolutions :** stratégies write-through / write-behind ([Q27](#cache-aside-write-write-behind)), un CDN pour le contenu statique ou partagé ([Q30](#cdn-solve-help)), un cache à deux niveaux (en processus + Redis).
 
-#### 3. Réplicas en lecture
+#### Q27. 🟡 Cache-aside, write-through ou write-behind — comment choisir une stratégie d'écriture de cache ? {#cache-aside-write-write-behind}
+
+**Réponse :**
+
+| Stratégie | Fonctionnement | Avantage | Prix |
+|---|---|---|---|
+| **Cache-aside** (chargement paresseux) | L'appli lit le cache ; en cas d'absence, elle lit la base et remplit le cache | Simple, seules les données utiles sont en cache | Première lecture lente, périmé jusqu'au TTL ou à la suppression |
+| **Write-through** | Chaque écriture va au cache et à la base ensemble | Le cache reste à jour | Écritures plus lentes, met en cache ce que personne ne lira peut-être |
+| **Write-behind** (write-back) | Écrire dans le cache, vider vers la base plus tard | Écritures les plus rapides | Données perdues si le cache meurt avant le vidage |
+
+Gardez un TTL avec chacune, comme filet de sécurité.
+
+**Exemple :**
+
+```python
+# Cache-aside
+def get_user(id):
+    if (u := cache.get(id)) is not None:
+        return u
+    u = db.query(id)
+    cache.set(id, u, ttl=300)
+    return u
+```
+
+**Pourquoi c'est un piège :** « Il suffit d'ajouter un cache » sans nommer de stratégie ni son prix en fraîcheur et en latence est l'anti-pattern. Choisissez-en une d'après votre ratio lectures/écritures.
+
+#### Q28. 🟢 Que supprime un cache plein, et où peut-on mettre en cache ? {#cache-eviction-layers}
+
+**Réponse :**
+
+- **LRU** (least recently used) : jeter ce qui n'a pas été lu depuis le plus longtemps. Le choix habituel.
+- **LFU** (least frequently used) : jeter ce qui est rarement lu. Bon quand la popularité est stable.
+- **FIFO** (premier entré, premier sorti) et **aléatoire** : simples, moins malins.
+- **Taux de succès** (hit ratio) = part des lectures servies par le cache. Surveillez-le : s'il est faible, le cache n'aide pas.
+
+Les couches, de la plus proche de l'utilisateur à la plus lointaine :
+
+```text
+cache du navigateur -> CDN -> reverse proxy -> cache in-process (Caffeine) -> Redis -> mémoire de la base
+```
+
+**Exemple :** Redis avec `maxmemory 2gb` et `maxmemory-policy allkeys-lru` supprime les clés les moins récemment utilisées au lieu de refuser les écritures. Voir [Caching & Redis](caching-redis.md).
+
+#### Q29. 🟡 Comment invalider une entrée de cache, et quelle race se cache derrière l'invalidation à l'écriture ? {#invalidate-cached-entry-race-hides}
+
+**Réponse :**
+
+Quatre façons d'invalider :
+
+1. **TTL seul** : simple ; les données sont périmées au plus pendant le TTL.
+2. **Supprimer à l'écriture** (après le commit en base) : plus frais, mais il y a une race (voir plus bas).
+3. **Piloté par événements** : écouter les changements de la base (**CDC**, change data capture) et supprimer les clés.
+4. **Clés versionnées** (`user:42:v17`) : on ne supprime jamais, on lit une nouvelle clé.
+
+Gardez toujours un TTL comme filet de sécurité.
+
+**Exemple :**
+
+```text
+T1 lecteur : cache miss, lit la BD (ancienne valeur)
+T2 écrivain : met à jour la BD, supprime la clé du cache
+T1 lecteur : écrit l'ANCIENNE valeur dans le cache   <- périmé jusqu'au TTL
+```
+
+**Pourquoi c'est un piège :** « Mettre à jour le cache à l'écriture » a la même race, plus des problèmes d'ordre. Supprimer est plus sûr que mettre à jour, et aucun des deux ne remplace un TTL.
+
+#### Q30. 🟡 Que résout réellement un CDN, et quand n'aide-t-il pas ? {#cdn-solve-help}
+
+**Réponse :**
+
+Un **CDN** (content delivery network) garde des copies sur des serveurs répartis dans le monde, près des utilisateurs. Il réduit la latence et soulage votre serveur.
+
+- Très bon pour un contenu **identique pour tous** : images, JavaScript et CSS, vidéo, et pages qui peuvent dater de quelques secondes.
+- Inutile pour un contenu **par utilisateur et en temps réel** : soit vous servez les données de l'un à un autre, soit vous cachez si finement que rien n'est partagé.
+
+**Exemple :**
+
+```text
+Cache-Control: public, max-age=86400          # product image — great CDN hit rate
+Cache-Control: private, no-store               # "your account balance" — must not be cached
+Cache-Control: private, max-age=0, must-revalidate  # personalized feed — edge can't help here
+```
+
+**Pourquoi c'est un piège :** « Mettez un CDN devant » n'est pas de la vitesse gratuite. Vérifiez d'abord que la réponse peut être partagée entre utilisateurs.
+
+### 9. Réplication et cohérence {#topic-replication}
+
+**Imaginez :** des photocopies du carnet de commandes dans plusieurs bureaux. Lire est facile. Garder toutes les copies identiques à chaque instant est la partie difficile.
+
+#### Q31. 🟢 Qu'est-ce qu'un réplica en lecture et quel problème résout-il ? {#read-replicas-scale-reads}
 
 Un réplica en lecture est une copie de la base qui reçoit chaque changement du primaire et ne sert que les lectures. Les écritures vont toujours au primaire.
 
@@ -102,17 +807,376 @@ public List<Order> history(long userId) { ... }
 
 **Pièges**
 
-- **Retard de réplication.** Les réplicas ont un peu de retard. Un utilisateur enregistre son profil, la page se recharge depuis un réplica et l'ancienne valeur apparaît (« ça n'a pas sauvegardé ! »). Routez la lecture suivant l'écriture vers le primaire pour cet utilisateur ([Q21](#read-own-writes-break-under), [S10](#user-immediately-re-reads-own)).
-- Les réplicas n'aident que les **lectures**. Si le problème vient des écritures, ils ne changent rien (voir P2).
-- Le primaire reste un point de défaillance unique pour les écritures sans bascule (failover) ([Q20](#synchronous-asynchronous-database-replication-each)).
+- **Retard de réplication.** Les réplicas ont un peu de retard. Un utilisateur enregistre son profil, la page se recharge depuis un réplica et l'ancienne valeur apparaît (« ça n'a pas sauvegardé ! »). Routez la lecture suivant l'écriture vers le primaire pour cet utilisateur ([Q34](#read-own-writes-break-under), [S10](#user-immediately-re-reads-own)).
+- Les réplicas n'aident que les **lectures**. Si le problème vient des écritures, ils ne changent rien (voir [sujet 10](#topic-partitioning)).
+- Le primaire reste un point de défaillance unique pour les écritures sans bascule (failover) ([Q32](#synchronous-asynchronous-database-replication-each)).
 
-**Évolutions :** failover automatique, routage par requête (« cet endpoint tolère la péremption »), puis sharding quand même le primaire ne suit plus (P2).
+**Évolutions :** failover automatique, routage par requête (« cet endpoint tolère la péremption »), puis sharding quand même le primaire ne suit plus ([sujet 10](#topic-partitioning)).
 
-### P2. Trop d'écritures → passer les écritures à l'échelle {#p2}
+#### Q32. 🟡 Quelle est la différence entre la réplication de base de données synchrone et asynchrone, et que sacrifie chacune ? {#synchronous-asynchronous-database-replication-each}
 
-**Symptôme.** Les insertions et mises à jour s'empilent, les I/O disque sont saturées, le retard de réplication grandit. On peut mettre les lectures en cache, pas les écritures : chacune doit atteindre un stockage durable. Pensez à la cuisine d'un restaurant : on ne « met pas un repas en cache », alors on cuisine plusieurs plats à la fois (batching), on ajoute des cuisines (sharding) ou on prend la commande maintenant et on cuisine plus tard (asynchrone).
+**Réponse :**
 
-#### 1. Batching
+| | Synchrone | Asynchrone |
+|---|---|---|
+| Le client reçoit « OK » quand | Le réplica a aussi l'écriture | Le primaire l'a |
+| Latence d'écriture | Plus haute (attend le réplica le plus lent) | Plus basse |
+| Si le réplica est injoignable | L'écriture bloque ou échoue | Les écritures continuent |
+| Le primaire meurt | Aucune écriture confirmée n'est perdue | Les dernières écritures peuvent être perdues |
+
+La plupart des grands systèmes utilisent l'**asynchrone** et surveillent le **retard de réplication**, et gardent le **synchrone** pour les données où perdre quelques secondes est inacceptable.
+
+**Exemple :**
+
+```text
+Sync:  client -> primary -> [wait for replica ack] -> ack to client   (higher latency, no lag)
+Async: client -> primary -> ack to client -> (replica catches up later)  (lower latency, lag window)
+
+Primary fails during the lag window -> failover promotes the replica ->
+any write the replica hadn't yet applied is gone.
+```
+
+**Pourquoi c'est un piège :** L'asynchrone n'est pas simplement « moins bien » : il achète de la latence et de la disponibilité. Et tout rendre synchrone « par sécurité » fait payer à toutes les données une garantie dont seules certaines ont besoin ([Q35](#concrete-practical-choosing-eventual-consistency)).
+
+#### Q33. 🟡 Réplication à un leader, multi-leader ou sans leader ? {#replication-topologies}
+
+**Réponse :**
+
+| Montage | Qui accepte les écritures | Avantage | Prix | Exemples |
+|---|---|---|---|---|
+| **Un seul leader** | Un primaire ; les followers le copient | Simple, pas de conflits d'écriture | Le leader limite les écritures ; failover nécessaire | PostgreSQL, MySQL |
+| **Multi-leader** | Plusieurs leaders, souvent un par région | Écritures locales, survit à la perte d'une région | Deux leaders peuvent changer la même ligne : **conflits** | Montages multi-régions |
+| **Sans leader** (leaderless) | N'importe quel réplica ; le client écrit sur plusieurs | Pas d'étape de failover, très disponible | On règle des quorums et on répare les écarts | Cassandra, bases de type Dynamo |
+
+```mermaid
+flowchart LR
+  W[Écritures] --> L[(Leader)]
+  L --> F1[(Follower)]
+  L --> F2[(Follower)]
+```
+
+**Exemple :** deux leaders acceptent à la même seconde « changer l'adresse de la commande 42 » avec des adresses différentes. L'une doit gagner (**last write wins**, l'autre est perdue en silence), ou l'application doit les fusionner.
+
+#### Q34. 🟡 Pourquoi read-your-own-writes se brise-t-il sous réplication asynchrone, et comment le corriger pour les données qui en ont besoin ? {#read-own-writes-break-under}
+
+**Réponse :**
+
+En réplication asynchrone, le primaire dit « OK » avant que les réplicas aient l'écriture. Si la lecture suivante du même utilisateur va sur un réplica en retard, il voit l'ancienne valeur : « je viens d'enregistrer, c'est passé où ? »
+
+Remèdes :
+
+- après une écriture, envoyer pendant un court moment les lectures de cet utilisateur au **primaire**,
+- retenir la position d'écriture et n'utiliser un réplica que s'il l'a rattrapée,
+- afficher à l'écran ce que l'utilisateur vient d'écrire, sans le relire.
+
+**Exemple :**
+
+```text
+t=0.00  user PATCHes /profile {bio: "new bio"} -> primary commits, acks -> client shows "saved"
+t=0.05  client re-fetches /profile to confirm -> load balancer routes to replica-3
+t=0.05  replica-3 hasn't applied the write yet -> returns bio: "old bio"
+        user sees their own save appear to have been silently reverted
+```
+
+**Pourquoi c'est un piège :** Ce n'est pas la même chose que « la cohérence à terme suffit ». Qu'un autre voie une donnée ancienne passe en général inaperçu ; que *l'auteur* la voie ressemble à un bug.
+
+#### Q35. 🟡 Donnez un exemple concret et pratique où l'on choisit la cohérence à terme plutôt que la cohérence forte, et expliquez pourquoi c'est le bon choix dans ce cas. {#concrete-practical-choosing-eventual-consistency}
+
+**Réponse :**
+
+**Cohérence à terme** (eventual consistency) : les copies peuvent différer un instant, puis concordent. **Cohérence forte** : toute lecture voit la dernière écriture.
+
+- Un **compteur de likes** peut avoir quelques secondes de retard ; personne n'est lésé. Le rendre fortement cohérent ajouterait de la latence et réduirait la disponibilité pour rien.
+- Un **stock au paiement** ou un **solde de compte** ne le peut pas : être périmé, c'est vendre deux fois le dernier article ou dépenser deux fois l'argent.
+
+**Exemple :**
+
+```text
+Like count:       read from any replica, cached, off by a few -> nobody notices
+Checkout balance:  read must reflect the latest committed write, or two concurrent
+                    checkouts can both succeed against the same last unit of stock
+```
+
+**Pourquoi c'est un piège :** « À terme partout pour l'échelle » et « forte partout par sécurité » sont deux erreurs. Décidez donnée par donnée, d'après ce que coûte une valeur périmée.
+
+#### Q36. 🟡 Quels modèles de cohérence existent, et qu'est-ce qu'un quorum (R + W > N) ? {#consistency-models-quorum}
+
+**Réponse :**
+
+| Modèle | Promesse |
+|---|---|
+| **Forte** (linéarisable) | Toute lecture voit la dernière écriture, comme s'il n'y avait qu'une copie |
+| **Causale** | La cause est vue avant l'effet (une réponse n'apparaît jamais avant la question) |
+| **Read-your-writes** | On voit toujours ses propres changements |
+| **Lectures monotones** | On ne voit jamais les données reculer dans le temps |
+| **À terme** | Les copies finissent par concorder |
+
+Un **quorum** règle cela. Avec **N** copies, une écriture en attend **W** et une lecture en interroge **R**. Si **R + W > N**, au moins une copie lue a la dernière écriture.
+
+**Exemple :**
+
+```text
+N = 3
+W = 2, R = 2  -> 2 + 2 > 3 : les lectures voient la dernière écriture, un nœud peut être en panne
+W = 1, R = 1  -> le plus rapide, peut lire de l'ancien
+W = 3, R = 1  -> lectures rapides, mais les écritures échouent si un nœud est en panne
+```
+
+Un quorum seul ne donne pas la linéarisabilité complète (les écritures concurrentes ou partiellement échouées restent à gérer).
+
+#### Q37. 🟡 Expliquez le théorème CAP avec un exemple concret — pourquoi un système distribué ne peut-il pas avoir les trois ? {#cap-theorem-concrete-distributed-system}
+
+**Réponse :**
+
+**CAP** signifie Consistency (cohérence), Availability (disponibilité), Partition tolerance (tolérance au partitionnement). Une **partition** est une coupure réseau entre nœuds, et dans un vrai système elle arrivera. **Pendant** cette coupure, il faut choisir :
+
+- **CP** : rester exact, refuser certaines requêtes (ZooKeeper, etcd).
+- **AP** : continuer à répondre, accepter que les deux côtés divergent un moment, et fusionner ensuite (Cassandra dans ses réglages usuels, un panier).
+
+C'est un choix par cas d'usage : un grand livre bancaire penche CP, « ajouter au panier » penche AP.
+
+**Exemple :**
+
+```text
+Network link between region A and region B drops for 90 seconds.
+
+CP system (etcd-style):
+  region B (minority side) -> write request -> "unavailable: no quorum" (fails loudly)
+  region A (majority side) -> keeps serving, single source of truth preserved
+
+AP system (Cassandra-style, quorum relaxed to ONE):
+  region A -> accepts writes locally
+  region B -> also accepts writes locally
+  partition heals -> both sides' writes get reconciled/merged, possibly with conflicts
+```
+
+**Pourquoi c'est un piège :** « Choisir deux sur trois » est trompeur : la tolérance au partitionnement n'est pas optionnelle. Le vrai choix est C ou A *pendant une partition*, et il faut dire quelle défaillance est la pire ici : une lecture périmée ou une requête refusée.
+
+#### Q38. 🟡 CAP est cité dans chaque entretien — qu'ajoute PACELC ? {#cap-gets-quoted-every-interview}
+
+**Réponse :**
+
+CAP ne parle que des partitions. **PACELC** ajoute le jour normal :
+
+- s'il y a une **P**artition, choisir **A** ou **C** ;
+- sinon (**E**lse), choisir la **L**atence ou la **C**ohérence.
+
+Copier en synchrone vers une autre région donne la cohérence mais ajoute un aller-retour inter-régions à chaque écriture. Copier en asynchrone est rapide mais les lecteurs peuvent voir de l'ancien. Les partitions sont rares ; la latence se paie à chaque requête.
+
+**Exemple :**
+
+```text
+DynamoDB (défaut)    : PA/EL  -> disponible en partition, faible latence, lectures cohérentes à terme
+Spanner / CockroachDB: PC/EC  -> toujours cohérent, paie commit-wait / latence inter-région
+```
+
+**Pourquoi c'est un piège :** N'étiquetez pas une base « CP » ou « AP » comme si c'était fixe. Beaucoup laissent choisir par opération ; nommez le coût en latence de chaque choix.
+
+### 10. Partitionnement et sharding {#topic-partitioning}
+
+**Imaginez :** une poste avec plusieurs guichets, chacun servant une plage de noms de famille. Plus de guichets servent plus de monde, mais il faut savoir auquel aller.
+
+#### Q39. 🟢 Que sont le partitionnement et le sharding, et quand en a-t-on besoin ? {#sharding-partitioning-methods}
+
+**Réponse :**
+
+- **Partitionnement** : découper une grosse table en morceaux. **Sharding** : placer ces morceaux sur **des machines différentes**.
+
+| Méthode | Règle | Avantage | Risque |
+|---|---|---|---|
+| **Par plage** | Les commandes de janvier ici, de février là | Requêtes par plage, archivage facile | La partition la plus récente reçoit toutes les écritures |
+| **Par hachage** | `hash(user_id) % 4` | Répartition régulière | Les requêtes par plage touchent tous les shards |
+| **Par annuaire** | Une table de correspondance dit où vit chaque clé | Déplacements souples | Une pièce de plus, qui doit être rapide et disponible |
+| **Vertical** | Séparer colonnes ou tables par domaine | Premier pas simple | N'aide pas une table énorme |
+
+Répartissez les données sur plusieurs bases (*shards*), chacune détenant une tranche, pour étaler les écritures. Une **clé de shard** décide où vit une ligne, ex. `shard = hash(user_id) % 4`.
+
+```text
+user_id 17 ─ hash ─► Shard B     user_id 18 ─ hash ─► Shard D
+Chaque shard gère ~1/4 des écritures et détient ~1/4 des données.
+```
+
+**Pièges**
+
+- **Le sharding est le dernier recours**, pas le premier. Il rend difficiles les jointures et transactions entre shards et le rééquilibrage. Essayez d'abord index, batching, un matériel plus gros et le partitionnement dans une seule BD ([Q13](#horizontal-vertical-scaling-trade-off)).
+- **Mauvaise clé = shard chaud.** Sharder par `country` met l'essentiel du trafic sur un shard ; par `created_at`, toutes les nouvelles écritures vont au dernier shard ([Q40](#database-shard-key-happens-bad), [S11](#one-database-shard-consistently-far)).
+- `hash % N` redistribue presque toutes les lignes quand N change. Utilisez le hachage cohérent ou un annuaire ([Q41](#consistent-hashing-used-distributed-caches)).
+- Les requêtes sans la clé de shard doivent interroger **tous les shards** (scatter-gather) et deviennent lentes.
+
+**Évolutions :** hachage cohérent, service d'annuaire, shards par tenant, ou une base conçue pour l'écriture horizontale (Cassandra, DynamoDB, CockroachDB) quand vous savez d'avance que vous en aurez besoin.
+
+#### Q40. 🟡 Comment choisit-on une clé de sharding de base de données, et que se passe-t-il avec un mauvais choix ? {#database-shard-key-happens-bad}
+
+**Réponse :**
+
+La **clé de sharding** décide quel shard détient une ligne. Une bonne clé répartit les données et surtout le **trafic**.
+
+Une mauvaise clé crée un **shard chaud** :
+
+- peu de valeurs distinctes (`pays`, quand 80 % des utilisateurs sont dans un seul),
+- activité déséquilibrée (quelques comptes font l'essentiel du travail).
+
+La corriger plus tard veut dire **re-sharder** un système en production, l'une des migrations les plus pénibles. Choisissez avec soin avant de construire autour.
+
+**Exemple :**
+
+```text
+Sharded by `country`: 4 shards, one per region
+  shard(US) -> 80% of all users and all traffic  <- hot shard
+  shard(NZ), shard(IS), shard(LU) -> nearly idle
+
+Cluster-wide CPU on the main dashboard reads "35% utilized" while shard(US) sits at 95%.
+```
+
+**Pourquoi c'est un piège :** Les moyennes cachent un shard chaud : le cluster semble occupé à 35 % alors qu'un shard est à 95 %. Surveillez chaque shard.
+
+#### Q41. 🟡 Qu'est-ce que le consistent hashing, et pourquoi l'utilise-t-on pour les caches distribués et le sharding plutôt que le simple hashing modulo ? {#consistent-hashing-used-distributed-caches}
+
+**Réponse :**
+
+Avec `hash(clé) % N`, changer N (serveur ajouté ou retiré) déplace **presque toutes les clés**. Pour un cache, il se vide d'un coup et la base reçoit tout le trafic.
+
+Le **consistent hashing** (hachage cohérent) place serveurs et clés sur un anneau imaginaire. Une clé appartient au serveur suivant dans le sens horaire. Ajouter ou retirer un serveur ne déplace que les clés entre lui et son voisin.
+
+En pratique, chaque serveur reçoit plusieurs points sur l'anneau (**nœuds virtuels**), pour équilibrer la charge.
+
+**Exemple :**
+
+```text
+Modulo, N=4->5 servers:  hash(key) % 4  vs  hash(key) % 5  -> ~80% of keys remap
+
+Consistent hashing, ring with a 5th server added:
+  only the keys between the new server and its counter-clockwise neighbor move
+  -> roughly 1/5 of keys remap, not 4/5
+```
+
+**Pourquoi c'est un piège :** « Le consistent hashing aide » est un nom, pas une explication. Sachez dire pourquoi seule cette tranche de clés se déplace.
+
+#### Q42. 🟡 Pourquoi ne pas utiliser partout des auto-increments ou des UUID aléatoires dans un système distribué ? {#auto-increment-ids-random-uuids}
+
+**Réponse :**
+
+- L'**auto-increment** (1, 2, 3...) demande un compteur central, et révèle combien vous avez de commandes.
+- Les **UUID aléatoires** (UUIDv4) ne demandent aucune coordination, mais s'insèrent à des endroits aléatoires d'un index B-tree, ce qui ralentit les écritures.
+- Préférez des **identifiants ordonnés dans le temps** : UUIDv7, ULID ou Snowflake.
+
+Détails : [Persistance](persistence-sql-postgres.md#auto-increment-bigint-random-uuid). Le générateur est conçu dans [Q77](#design-distributed-unique-id-generator).
+
+### 11. Traitement asynchrone {#topic-async}
+
+**Imaginez :** un restaurant. Le serveur donne votre commande à la cuisine sur un ticket et passe à la table suivante. Les cuisiniers prennent les tickets quand ils sont libres.
+
+#### Q43. 🟢 Quand place-t-on une file de messages dans une conception, et qu'apporte-t-elle ? {#put-message-queue-design-buy}
+
+**Réponse :**
+
+Une **file de messages** stocke les messages entre un **producteur** (qui envoie) et un **consommateur** (qui traite). Utilisez-la quand l'émetteur ne doit pas attendre :
+
+- **Découplage** : l'émetteur fonctionne même si le récepteur est en panne.
+- **Lissage de charge** : un pic devient une file d'attente au lieu d'une panne.
+- **Nouvelle tentative** : les messages en échec sont réessayés ; les cas désespérés vont dans une **dead-letter queue (DLQ)**.
+
+Le prix : le résultat arrive plus tard (cohérence à terme), les messages peuvent arriver **deux fois** donc les consommateurs doivent être idempotents (le faire deux fois = le faire une fois), l'ordre demande réflexion, et il y a une chose de plus à exploiter.
+
+Pour les e-mails, les miniatures, l'indexation, l'analytique. Pas quand l'utilisateur a besoin de la réponse tout de suite.
+
+**Exemple :**
+
+```text
+POST /signup -> INSERT user -> publish user.created -> 201 (fast)
+consumers: welcome-email | analytics | search-index (independent, each retries then DLQ)
+spike: 5k msg/s in, workers do 1k/s -> backlog grows 4k/s during the spike, drains after;
+without the queue the same spike hits the email provider directly and times out.
+```
+
+#### Q44. 🟢 Comment sortir une tâche lente d'une requête HTTP ? {#background-jobs-message-queue}
+
+**Symptôme :** une requête envoie un e-mail, génère un PDF ou appelle un partenaire lent. L'utilisateur regarde un spinner et les requêtes expirent. Si l'utilisateur n'a pas besoin du résultat pour voir la réponse, ne le faites pas dans la requête.
+
+```text
+Navigateur ─ POST /reports ─► API ─ met le job en file ─► renvoie 202 + jobId (en ~20 ms)
+                                        │
+                              File  ◄───┘
+                                ├──► Worker 1 ─► génère le PDF ─► stocke le fichier, marque le job DONE
+                                └──► Worker 2
+Navigateur ─ GET /reports/jobId ─► "RUNNING" ... puis "DONE" + lien de téléchargement
+```
+
+Une file (RabbitMQ, SQS, Kafka, Redis streams) stocke durablement les jobs entre le producteur (API) et les consommateurs (workers). Elle les découple : l'API se moque que les workers soient lents, redémarrent ou soient multipliés.
+
+```java
+// producteur : rapide, renvoie immédiatement
+@PostMapping("/reports")
+public ResponseEntity<?> create(@RequestBody ReportRequest req) {
+    String jobId = jobs.createPending(req);           // enregistrer la ligne du job : statut PENDING
+    rabbit.convertAndSend("reports", new ReportJob(jobId));
+    return ResponseEntity.accepted().body(Map.of("jobId", jobId));  // 202 Accepted
+}
+```
+
+**Pièges**
+
+- **Livraison au moins une fois.** Si un worker plante en plein job, le message est relivré : le même job peut tourner deux fois. Le job doit être **idempotent** ([sujet 14](#topic-reliability)) : ex. « si le rapport X est déjà DONE, ignorer ».
+- **Messages empoisonnés.** Un job qui échoue toujours sera réessayé indéfiniment et bloquera le reste. Limitez les tentatives et envoyez-le dans une **dead-letter queue (DLQ)** pour inspection humaine.
+- **Le retard cache les problèmes.** L'API semble saine pendant que la file grossit des heures. Alertez sur la profondeur de la file et l'*âge du plus vieux message* ([S3](#message-queue-backlog-grows-hours), [Q59](#backpressure-load-shedding-keep-overloaded)).
+- Ne perdez pas le job entre « enregistrer en BD » et « publier dans la file » — utilisez le pattern outbox ([Q48](#update-database-publish-event-losing)).
+- Les files non bornées transforment une panne en énorme tempête différée ; bornez-les.
+
+**Évolutions :** files prioritaires (e-mail de réinitialisation avant la newsletter), jobs différés/planifiés ([Q84](#design-distributed-job-scheduler-cron)), files par tenant pour qu'un client n'affame pas les autres.
+
+#### Q45. 🟡 De combien de workers avez-vous besoin ? {#worker-pool-sizing}
+
+Un nombre fixe de workers qui prennent les jobs dans la file. La taille du pool est votre **limite de concurrence** : elle protège la base et les partenaires d'être inondés.
+
+```java
+@RabbitListener(queues = "reports", concurrency = "4-8")   // de 4 à 8 workers en parallèle
+public void handle(ReportJob job) {
+    if (jobs.isDone(job.id())) return;     // idempotent : sûr si livré deux fois
+    byte[] pdf = generator.build(job);
+    storage.save(job.id(), pdf);
+    jobs.markDone(job.id());               // acquitter le message seulement après ce succès
+}
+```
+
+**Pièges**
+
+- **Trop peu de workers** → le retard grandit ; **trop** → vous surchargez la base ou l'API tierce. Dimensionnez avec les chiffres : jobs/s × secondes par job = workers nécessaires (100 jobs/s × 0,5 s ≈ 50 workers).
+- Ne gardez pas une transaction BD ouverte pendant l'appel à un service externe lent.
+- Donnez un **timeout** à chaque job pour qu'un job bloqué n'occupe pas un worker à jamais.
+- À l'arrêt, terminez ou rendez les jobs en cours (arrêt gracieux) au lieu de les tuer.
+
+**Évolutions :** autoscaling des workers sur la profondeur de file (Kubernetes KEDA), pools séparés pour jobs rapides et lents, un moteur de workflow (Temporal, Step Functions) pour les jobs multi-étapes avec état et retries.
+
+#### Q46. 🟡 File ou publication/abonnement, et que veut dire « au plus / au moins / exactement une fois » ? {#queue-vs-pubsub-delivery-guarantees}
+
+**Réponse :**
+
+- **File** : chaque message est traité par **un seul** worker (on partage le travail).
+- **Publication/abonnement** (pub/sub) : chaque message est livré à **chaque** groupe abonné (on annonce un fait : « commande passée »).
+- **Kafka** est un journal : les messages restent, chaque groupe de consommateurs lit à son rythme, et l'ordre est garanti dans une **partition**.
+
+| Garantie | Signification | Risque |
+|---|---|---|
+| Au plus une fois | Envoyé, jamais réessayé | Perte |
+| **Au moins une fois** | Réessayé jusqu'à l'accusé de réception | Doublons (le choix habituel) |
+| Exactement une fois | Inatteignable de bout en bout entre systèmes | On obtient l'effet avec au-moins-une-fois + traitement idempotent |
+
+**Exemple :**
+
+```text
+OrderPlaced (clé = id de commande)
+  -> groupe e-mail :      envoie la confirmation
+  -> groupe analytique :  compte la vente
+  -> groupe stock :       réserve les articles
+```
+
+Voir [Messaging](messaging-rabbitmq-kafka.md).
+
+#### Q47. 🟡 Comment absorber plus d'écritures que la base n'en supporte ? {#batching-async-writes}
+
+Les lectures peuvent être mises en cache ; pas les écritures : chacune doit atteindre un stockage durable. Avant d'ajouter des machines, groupez les écritures, puis différez-les.
+
+**Batching**
 
 Regroupez beaucoup de petites écritures en une opération plus grosse. Chaque aller-retour et chaque commit de transaction a un coût fixe ; le payer une fois pour 500 lignes vaut mieux que 500 fois.
 
@@ -138,7 +1202,7 @@ jdbc.batchUpdate("INSERT INTO events(user_id, type) VALUES (?, ?)", events, 500,
 
 **Évolutions :** `COPY` (chargement en masse Postgres), tampons d'écriture vidangés par minuterie, puis écritures asynchrones (ci-dessous).
 
-#### 2. Écritures asynchrones
+**Écritures asynchrones**
 
 Acceptez l'écriture rapidement, mettez-la dans une file ou un journal durable, et laissez un consommateur l'écrire en base au rythme que la base supporte. L'utilisateur reçoit une réponse rapide (« reçu »), pas « enregistré ».
 
@@ -150,31 +1214,51 @@ Client ─► API ─► File (Kafka/RabbitMQ) ─► Consommateur ─► Base
 **Pièges**
 
 - Le client ne peut pas relire immédiatement son écriture (elle n'est pas encore stockée). Renvoyez un id et laissez l'UI afficher « en attente », ou interrogez le statut.
-- Ordre et doublons : les files livrent en général *au moins une fois*, donc les consommateurs doivent être idempotents (P5).
-- Si la file est en panne ou pleine, vous avez déplacé la panne, pas supprimé. Bornez la file et surveillez le retard (voir [Q29](#backpressure-load-shedding-keep-overloaded), [S3](#message-queue-backlog-grows-hours)).
+- Ordre et doublons : les files livrent en général *au moins une fois*, donc les consommateurs doivent être idempotents ([sujet 14](#topic-reliability)).
+- Si la file est en panne ou pleine, vous avez déplacé la panne, pas supprimé. Bornez la file et surveillez le retard (voir [Q59](#backpressure-load-shedding-keep-overloaded), [S3](#message-queue-backlog-grows-hours)).
 - Ne l'utilisez pas pour les écritures où l'utilisateur attend un oui/non immédiat (autorisation de paiement, réservation de place).
 
-**Évolutions :** journal partitionné (Kafka) pour l'ordre par clé, pattern outbox pour que « enregistrer + publier » ne réussisse pas à moitié ([Q16](#update-database-publish-event-losing)).
+**Évolutions :** journal partitionné (Kafka) pour l'ordre par clé, pattern outbox pour que « enregistrer + publier » ne réussisse pas à moitié ([Q48](#update-database-publish-event-losing)).
 
-#### 3. Sharding
+#### Q48. 🟡 Comment mettre à jour la base *et* publier un événement sans perdre l'un des deux ? {#update-database-publish-event-losing}
 
-Répartissez les données sur plusieurs bases (*shards*), chacune détenant une tranche, pour étaler les écritures. Une **clé de shard** décide où vit une ligne, ex. `shard = hash(user_id) % 4`.
+**Réponse :**
+
+Le problème : « enregistrer la commande, puis publier `OrderPlaced` » peut planter entre les deux.
+
+L'**outbox transactionnelle** :
+
+1. Dans **une seule** transaction locale, écrire la ligne de commande **et** une ligne `outbox`.
+2. Un relais lit l'outbox et publie l'événement (au moins une fois).
+3. Les consommateurs sont idempotents, donc un doublon ne fait aucun mal.
+
+Détails : [outbox en messaging](messaging-rabbitmq-kafka.md#outbox-pattern-problem-solve) et [double écriture vs polling vs CDC](messaging-rabbitmq-kafka.md#compare-dual-writes-polling-outbox).
+
+#### Q49. 🟡 Traitement par lots ou en flux ? {#batch-vs-stream-processing}
+
+**Réponse :**
+
+| | Par lots (batch) | En flux (stream) |
+|---|---|---|
+| Traite | Un gros ensemble d'un coup, à heures fixes | Chaque événement à son arrivée |
+| Délai | Minutes à heures | Millisecondes à secondes |
+| Outils | Spark, jobs SQL, Airflow pour planifier | Kafka Streams, Flink |
+| Exemple | Le rapport des ventes de la nuit | Alerte à la fraude au moment du paiement |
+
+Le flux est plus dur à exploiter (événements en retard, état, rejeu). Si un résultat par heure suffit, faites du batch.
+
+**Exemple :**
 
 ```text
-user_id 17 ─ hash ─► Shard B     user_id 18 ─ hash ─► Shard D
-Chaque shard gère ~1/4 des écritures et détient ~1/4 des données.
+batch :  chaque nuit  SELECT day, sum(total) FROM orders GROUP BY day
+stream : OrderPaid -> ajouter au total de la minute en cours -> tableau de bord en direct
 ```
 
-**Pièges**
+### 12. Mises à jour en temps réel {#topic-realtime}
 
-- **Le sharding est le dernier recours**, pas le premier. Il rend difficiles les jointures et transactions entre shards et le rééquilibrage. Essayez d'abord index, batching, un matériel plus gros et le partitionnement dans une seule BD ([Q23](#horizontal-vertical-scaling-trade-off)).
-- **Mauvaise clé = shard chaud.** Sharder par `country` met l'essentiel du trafic sur un shard ; par `created_at`, toutes les nouvelles écritures vont au dernier shard ([Q24](#database-shard-key-happens-bad), [S11](#one-database-shard-consistently-far)).
-- `hash % N` redistribue presque toutes les lignes quand N change. Utilisez le hachage cohérent ou un annuaire ([Q25](#consistent-hashing-used-distributed-caches)).
-- Les requêtes sans la clé de shard doivent interroger **tous les shards** (scatter-gather) et deviennent lentes.
+**Imaginez :** attendre un colis. On peut appeler toutes les quelques minutes, rester en ligne jusqu'à avoir une nouvelle, ou demander à recevoir un SMS.
 
-**Évolutions :** hachage cohérent, service d'annuaire, shards par tenant, ou une base conçue pour l'écriture horizontale (Cassandra, DynamoDB, CockroachDB) quand vous savez d'avance que vous en aurez besoin.
-
-### P3. Mises à jour en direct → temps réel {#p3}
+#### Q50. 🟢 Comment le serveur peut-il dire au navigateur que quelque chose a changé ? {#realtime-long-polling}
 
 **Symptôme.** L'utilisateur doit voir les changements sans rafraîchir : messages de chat, un chauffeur sur une carte, un score en direct, un badge de notification. HTTP simple ne permet que au client de demander ; le serveur ne peut pas parler le premier. Trois façons de contourner :
 
@@ -188,7 +1272,7 @@ Chaque shard gère ~1/4 des écritures et détient ~1/4 des données.
 
 **Règle de base :** commencez par le plus simple qui convient. Si le serveur ne fait que *pousser*, utilisez SSE. Passez au WebSocket seulement quand le client envoie aussi beaucoup de messages.
 
-#### 1. Long polling
+**Long polling**
 
 Le client demande « du nouveau ? » et le serveur **garde la requête ouverte** jusqu'à ce qu'il y ait du nouveau (ou ~30 s), puis répond ; le client redemande aussitôt.
 
@@ -205,7 +1289,7 @@ async function poll() {
 **Pièges :** chaque mise à jour coûte une requête/réponse HTTP complète (en-têtes, auth) ; un trou entre deux requêtes peut faire rater des événements, donc envoyez toujours « depuis le dernier id ». Beaucoup de requêtes en attente bloquent des threads sur les serveurs bloquants.
 **Évolution :** passer à SSE ou WebSocket pour une latence plus basse ou beaucoup de clients.
 
-#### 2. Server-sent events (SSE)
+#### Q51. 🟢 Quand les server-sent events suffisent-ils ? {#server-sent-events}
 
 Une réponse HTTP normale qui ne se termine jamais ; le serveur écrit des lignes `data: ...` quand il veut. `EventSource` du navigateur se reconnecte automatiquement et peut reprendre avec `Last-Event-ID`.
 
@@ -227,7 +1311,7 @@ es.onmessage = e => showStatus(e.data);
 **Pièges :** un seul sens ; les navigateurs limitent à ~6 connexions par domaine en HTTP/1.1 (sans souci en HTTP/2) ; les proxys qui mettent les réponses en tampon peuvent retarder les événements (désactiver le buffering, envoyer un commentaire périodique comme heartbeat).
 **Évolution :** WebSocket si le client doit aussi envoyer des messages fréquents.
 
-#### 3. WebSockets
+#### Q52. 🟡 Que changent les WebSockets, et que coûtent-ils ? {#websockets-cost}
 
 Une seule connexion TCP « upgradée » depuis HTTP (`Upgrade: websocket`) qui reste ouverte ; chaque côté envoie des messages à tout moment avec très peu de surcoût.
 
@@ -239,81 +1323,73 @@ ws.send(JSON.stringify({ room: 'general', text: 'hi' }));
 
 **Pièges**
 
-- **Les connexions ont un état**, donc on ne peut pas traiter les serveurs comme « juste sans état » ([Q6](#service-stateless-matter-scaling-resilience)). Avec 3 serveurs, A et B peuvent être connectés à des serveurs différents. Utilisez un canal pub/sub (Redis, Kafka) ou une table utilisateur → passerelle pour relayer les messages ([Q36](#design-chat-system-like-whatsapp)).
+- **Les connexions ont un état**, donc on ne peut pas traiter les serveurs comme « juste sans état » ([Q14](#service-stateless-matter-scaling-resilience)). Avec 3 serveurs, A et B peuvent être connectés à des serveurs différents. Utilisez un canal pub/sub (Redis, Kafka) ou une table utilisateur → passerelle pour relayer les messages ([Q87](#design-chat-system-like-whatsapp)).
 - 100 000 connexions ouvertes consomment mémoire et descripteurs de fichiers ; prévoyez la capacité par nœud et scalez les passerelles séparément de la logique métier.
-- Il faut écrire la reconnexion avec backoff (voir P5), des heartbeats (ping/pong) pour détecter les connexions mortes, et l'authentification à la connexion (les jetons expirent alors que la socket reste ouverte).
+- Il faut écrire la reconnexion avec backoff (voir [sujet 14](#topic-reliability)), des heartbeats (ping/pong) pour détecter les connexions mortes, et l'authentification à la connexion (les jetons expirent alors que la socket reste ouverte).
 - Les load balancers doivent supporter les WebSockets et de longs timeouts d'inactivité.
 - À la reconnexion, le client a pu rater des messages : donnez des ids/numéros de séquence aux messages et laissez le client demander « tout après #1234 ».
 
 **Évolutions :** une passerelle managée (API Gateway WebSocket, Pusher, Ably) plutôt que la vôtre, ou une bibliothèque avec solutions de repli (Socket.IO).
 
-### P4. Tâches lentes → jobs en arrière-plan {#p4}
+### 13. Recherche {#topic-search}
 
-**Symptôme.** Une requête HTTP fait quelque chose qui dure des secondes ou des minutes : envoyer un e-mail, redimensionner une image, générer un rapport PDF, appeler une API partenaire lente. L'utilisateur fixe un spinner, les requêtes expirent et les threads web sont bloqués. Règle : **si l'utilisateur n'a pas besoin du résultat pour voir la réponse, ne le faites pas dans la requête.**
+**Imaginez :** l'index à la fin d'un livre : on cherche un mot, on obtient les numéros de page.
 
-Pensez à un restaurant : le serveur prend la commande et la passe à la cuisine sur un ticket (file) ; plusieurs cuisiniers (workers) prennent les tickets. Le serveur est libre de servir la table suivante.
+#### Q53. 🟢 Comment une fonction de recherche s'intègre-t-elle ? Pourquoi pas simplement `LIKE '%terme%'` sur la base principale ? {#search-feature-fit-design-just}
 
-```text
-Navigateur ─ POST /reports ─► API ─ met le job en file ─► renvoie 202 + jobId (~20 ms)
-                                        │
-                              File ◄────┘
-                                ├──► Worker 1 ─► construit le PDF ─► stocke le fichier, marque DONE
-                                └──► Worker 2
-Navigateur ─ GET /reports/jobId ─► « RUNNING » ... plus tard « DONE » + lien de téléchargement
+**Réponse :**
+
+`LIKE '%portable%'` ne peut pas utiliser un index normal : il lit toutes les lignes. La recherche a besoin d'un **index inversé** (mot → liste de documents), avec classement, formes des mots (courir, courant) et tolérance aux fautes.
+
+- Outils : la recherche plein texte de PostgreSQL, ou Elasticsearch / OpenSearch.
+- L'index de recherche est une **copie**. SQL reste la source de vérité, les changements arrivent à l'index par une outbox ou du CDC, et l'index peut toujours être reconstruit.
+- La recherche est donc un peu en retard (cohérente à terme).
+- Commencez avec PostgreSQL si les données sont petites ; passez à un moteur de recherche quand la pertinence, les filtres ou le volume l'exigent.
+
+Voir [Elasticsearch & OpenSearch](elasticsearch-opensearch.md).
+
+Dans PostgreSQL, l'index est une colonne `tsvector` ; les moteurs classent les résultats avec une formule comme **BM25** et ajoutent des facettes (filtres avec compteurs).
+
+**Exemple :**
+
+```sql
+-- scans the whole table: a leading wildcard cannot use a B-tree index
+SELECT id FROM products WHERE title LIKE '%laptop%';
+
+-- Postgres full-text: inverted index (GIN) + ranking
+ALTER TABLE products ADD COLUMN tsv tsvector GENERATED ALWAYS AS
+  (to_tsvector('english', title || ' ' || coalesce(description, ''))) STORED;
+CREATE INDEX ON products USING gin (tsv);
+SELECT id FROM products WHERE tsv @@ plainto_tsquery('english', 'laptop bag')
+ORDER BY ts_rank(tsv, plainto_tsquery('english', 'laptop bag')) DESC LIMIT 20;
 ```
 
-#### 1. File de messages
+### 14. Fiabilité {#topic-reliability}
 
-Une file (RabbitMQ, SQS, Kafka, Redis streams) stocke durablement les jobs entre le producteur (API) et les consommateurs (workers). Elle les découple : l'API se moque que les workers soient lents, redémarrent ou soient multipliés.
+**Imaginez :** appeler un collègue débordé. On n'attend pas indéfiniment (timeout), on rappelle un peu plus tard (retry avec backoff), on évite de donner deux fois la même consigne (idempotence), et après plusieurs échecs on arrête d'appeler un moment (circuit breaker).
+
+Les réseaux perdent des paquets, les services redémarrent, les partenaires expirent. À grande échelle, quelque chose est *toujours* en panne. Le but n'est pas « ne jamais échouer » mais « échouer sans que les utilisateurs le remarquent et sans aggraver les choses ».
+
+#### Q54. 🟢 Pourquoi mettre un timeout sur chaque appel, et qu'est-ce qu'un bulkhead ? {#timeouts-bulkheads}
+
+**Réponse :**
+
+- Un **timeout** est la durée maximale d'attente. Sans lui, une dépendance muette retient vos threads jusqu'à ce qu'il n'en reste aucun.
+- Fixez un timeout de **connexion** et un timeout de **lecture**, plus courts que celui de votre propre appelant.
+- Un **bulkhead** (cloison) donne à chaque dépendance son propre pool limité, comme les compartiments étanches d'un navire : l'un peut se remplir sans couler le reste.
+- **Dégradation progressive** : masquer ou simplifier une fonction secondaire au lieu de faire échouer la page.
+
+**Exemple :**
 
 ```java
-// producteur : rapide, renvoie immédiatement
-@PostMapping("/reports")
-public ResponseEntity<?> create(@RequestBody ReportRequest req) {
-    String jobId = jobs.createPending(req);           // enregistrer la ligne du job : statut PENDING
-    rabbit.convertAndSend("reports", new ReportJob(jobId));
-    return ResponseEntity.accepted().body(Map.of("jobId", jobId));  // 202 Accepted
-}
+var client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build();
+var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(2)).build();  // jamais plus de 2 s
+
+var recoPermits = new Semaphore(10);   // bulkhead : au plus 10 appels aux recommandations à la fois
+if (!recoPermits.tryAcquire()) return popularProducts();
 ```
 
-**Pièges**
-
-- **Livraison au moins une fois.** Si un worker plante en plein job, le message est relivré : le même job peut tourner deux fois. Le job doit être **idempotent** (P5) : ex. « si le rapport X est déjà DONE, ignorer ».
-- **Messages empoisonnés.** Un job qui échoue toujours sera réessayé indéfiniment et bloquera le reste. Limitez les tentatives et envoyez-le dans une **dead-letter queue (DLQ)** pour inspection humaine.
-- **Le retard cache les problèmes.** L'API semble saine pendant que la file grossit des heures. Alertez sur la profondeur de la file et l'*âge du plus vieux message* ([S3](#message-queue-backlog-grows-hours), [Q29](#backpressure-load-shedding-keep-overloaded)).
-- Ne perdez pas le job entre « enregistrer en BD » et « publier dans la file » — utilisez le pattern outbox ([Q16](#update-database-publish-event-losing)).
-- Les files non bornées transforment une panne en énorme tempête différée ; bornez-les.
-
-**Évolutions :** files prioritaires (e-mail de réinitialisation avant la newsletter), jobs différés/planifiés ([Q47](#design-distributed-job-scheduler-cron)), files par tenant pour qu'un client n'affame pas les autres.
-
-#### 2. Pool de workers
-
-Un nombre fixe de workers qui prennent les jobs dans la file. La taille du pool est votre **limite de concurrence** : elle protège la base et les partenaires d'être inondés.
-
-```java
-@RabbitListener(queues = "reports", concurrency = "4-8")   // de 4 à 8 workers en parallèle
-public void handle(ReportJob job) {
-    if (jobs.isDone(job.id())) return;     // idempotent : sûr si livré deux fois
-    byte[] pdf = generator.build(job);
-    storage.save(job.id(), pdf);
-    jobs.markDone(job.id());               // acquitter le message seulement après ce succès
-}
-```
-
-**Pièges**
-
-- **Trop peu de workers** → le retard grandit ; **trop** → vous surchargez la base ou l'API tierce. Dimensionnez avec les chiffres : jobs/s × secondes par job = workers nécessaires (100 jobs/s × 0,5 s ≈ 50 workers).
-- Ne gardez pas une transaction BD ouverte pendant l'appel à un service externe lent.
-- Donnez un **timeout** à chaque job pour qu'un job bloqué n'occupe pas un worker à jamais.
-- À l'arrêt, terminez ou rendez les jobs en cours (arrêt gracieux) au lieu de les tuer.
-
-**Évolutions :** autoscaling des workers sur la profondeur de file (Kubernetes KEDA), pools séparés pour jobs rapides et lents, un moteur de workflow (Temporal, Step Functions) pour les jobs multi-étapes avec état et retries.
-
-### P5. Ça va forcément tomber en panne → fiabilité {#p5}
-
-**Symptôme.** Les réseaux perdent des paquets, les services redémarrent, les bases hoquettent, les partenaires expirent. À grande échelle, quelque chose est *toujours* en panne. Le but n'est pas « ne jamais échouer » mais « échouer sans que les utilisateurs le remarquent et sans aggraver la situation ». Trois outils qui travaillent ensemble : **réessayer** l'appel, rendre le retry **sûr** (idempotence), et **arrêter d'appeler** quand c'est clairement cassé (circuit breaker).
-
-#### 1. Retries + backoff
+#### Q55. 🟢 Comment réessayer sans risque ? {#retries-backoff-jitter}
 
 Une panne transitoire (timeout, `503`) réussit souvent un instant plus tard, donc on réessaie. Mais **attendez plus longtemps à chaque fois** (backoff exponentiel : 1 s, 2 s, 4 s, 8 s) et ajoutez du **jitter** (un aléa), pour que des milliers de clients ne réessaient pas au même instant.
 
@@ -340,7 +1416,7 @@ for (int attempt = 1; attempt <= 4; attempt++) {
 
 **Évolutions :** bibliothèques (Resilience4j `@Retry`, Spring Retry), budgets de retries, et dead-letter queue pour les jobs quand les retries sont épuisés.
 
-#### 2. Idempotence
+#### Q56. 🟢 Qu'est-ce que l'idempotence et comment l'implémenter ? {#idempotency-basics}
 
 Une opération est **idempotente** si la faire deux fois a le même effet que la faire une fois. `PUT /users/1 {name: "Ana"}` est naturellement idempotent. « Débiter 50 € » ne l'est pas : si la réponse est perdue et que le client réessaie, le client est débité deux fois.
 
@@ -364,15 +1440,44 @@ ON CONFLICT (idempotency_key) DO NOTHING;   -- 0 ligne insérée => doublon : re
 
 **Pièges**
 
-- « Vérifier si ça existe, puis insérer » dans le code applicatif est une **race condition** : deux retries concurrents passent la vérification. Utilisez une contrainte d'unicité ou un insert atomique ([Q28](#idempotency-key-trap-client-retries)).
+- « Vérifier si ça existe, puis insérer » dans le code applicatif est une **race condition** : deux retries concurrents passent la vérification. Utilisez une contrainte d'unicité ou un insert atomique ([Q57](#idempotency-key-trap-client-retries)).
 - Même clé avec un **corps différent** doit être rejetée (`422`), pas acceptée silencieusement.
 - Gardez les clés assez longtemps pour couvrir la plus longue fenêtre de retry (ex. 24 h), puis expirez-les.
 - Les consommateurs de messages en ont besoin aussi : stockez les ids traités, ou rendez la mise à jour naturellement idempotente (`SET status = 'SHIPPED'` plutôt que `quantity = quantity - 1`).
-- Un timeout signifie *inconnu*, pas *échoué*. Pour l'argent, interrogez le statut avant de réessayer ([Q41](#design-payment-flow-never-charge)).
+- Un timeout signifie *inconnu*, pas *échoué*. Pour l'argent, interrogez le statut avant de réessayer ([Q92](#design-payment-flow-never-charge)).
 
 **Évolutions :** stocker la réponse complète pour qu'un rejeu renvoie la réponse d'origine ; utiliser des clés naturelles (id de commande) quand elles existent ; dédupliquer avec le pattern outbox/inbox.
 
-#### 3. Circuit breaker
+#### Q57. 🟡 Quel est le piège de l'idempotency key quand un client retente une écriture après un timeout ? {#idempotency-key-trap-client-retries}
+
+**Réponse :**
+
+Le serveur a enregistré la commande, mais la réponse s'est perdue. Le client ne peut pas le savoir, il renvoie la requête, et sans protection vous obtenez une deuxième commande et un deuxième débit.
+
+Le remède est une **clé d'idempotence** :
+
+1. Le client crée une clé par action (pas par tentative HTTP).
+2. Le serveur stocke la clé avec le résultat.
+3. Sur une clé répétée, il renvoie le résultat stocké.
+
+La garantie doit venir d'une **contrainte d'unicité** dans le stockage ; une vérification en mémoire laisse passer deux tentatives simultanées.
+
+**Exemple :**
+
+```sql
+POST /orders
+Idempotency-Key: 7f3a9c21-...   <- same key on every retry of THIS logical request
+
+Attempt 1: times out client-side after the server already committed the order
+Attempt 2 (retry, same key): server finds the key already recorded -> returns the
+                              original order's result, does NOT insert a new row
+
+CREATE UNIQUE INDEX ON idempotency_keys (key);  -- the actual enforcement point
+```
+
+**Pourquoi c'est un piège :** « Il suffit de réessayer après un timeout » est vrai pour les lectures, faux pour les écritures. Un timeout ne veut pas dire que la requête a échoué.
+
+#### Q58. 🟢 Qu'est-ce qu'un circuit breaker ? {#circuit-breaker-basics}
 
 Si une dépendance est clairement en panne, l'appeler plus fort gaspille threads et temps. Un circuit breaker (comme le disjoncteur de votre tableau électrique) **arrête les appels un moment** et échoue vite.
 
@@ -400,9 +1505,265 @@ private List<Item> defaultRecs(long userId, Throwable t) {
 - Un breaker ne remplace pas les **timeouts** — il en a besoin pour détecter les pannes.
 - Ne mettez pas un seul breaker autour de *tout* ; un par dépendance, pour qu'un partenaire défaillant ne coupe pas les sains (idée du *bulkhead*).
 
-**Évolutions :** bulkheads (pools de threads/connexions séparés par dépendance), load shedding ([Q29](#backpressure-load-shedding-keep-overloaded)), un service mesh (Istio/Envoy) qui applique retries et breakers hors du code. Voir l'histoire complète d'une panne dans [S14](#slow-dependency-triggers-full-system) et [R1](#service-calls-b-calls-c).
+**Évolutions :** bulkheads (pools de threads/connexions séparés par dépendance), load shedding ([Q59](#backpressure-load-shedding-keep-overloaded)), un service mesh (Istio/Envoy) qui applique retries et breakers hors du code. Voir l'histoire complète d'une panne dans [S14](#slow-dependency-triggers-full-system) et [R1](#service-calls-b-calls-c).
 
-### P6. Lectures et écritures se gênent → CQRS {#p6}
+#### Q59. 🟡 Comment le backpressure et le load shedding maintiennent-ils un système surchargé en vie, et que se passe-t-il sans eux ? {#backpressure-load-shedding-keep-overloaded}
+
+**Réponse :**
+
+Quand il arrive plus de travail que le système ne peut en faire, il s'empile dans des files. La latence monte, la mémoire se remplit, les timeouts tombent, les clients réessaient, et les retries ajoutent de la charge. Le système peut rester à terre même après la fin du pic.
+
+Deux défenses :
+
+- **Backpressure** : dire à l'émetteur de ralentir (files bornées, consommateurs qui tirent à leur rythme).
+- **Load shedding** (délestage) : refuser tôt et à peu de frais le travail en trop (`429` ou `503` avec `Retry-After`), pour que les requêtes acceptées restent rapides. Sacrifier d'abord le moins important.
+
+Habitudes complémentaires : timeouts, retries avec backoff et budget, circuit breakers, bulkheads. L'autoscaling aide mais prend des minutes ; la surcharge arrive en secondes.
+
+Exemples de backpressure : une file bornée qui refuse quand elle est pleine, la demande des reactive streams, les fenêtres TCP, les consommateurs Kafka qui tirent.
+- En délestant, gardez les health checks et les clients payants avant le trafic batch, et transmettez l'échéance aux appels en aval.
+- Un système qui reste à terre après la fin du pic est une **panne métastable** ([S14](#slow-dependency-triggers-full-system)).
+
+**Exemple :**
+
+```java
+// Bounded work queue: when full, reject immediately instead of queueing forever.
+ThreadPoolExecutor pool = new ThreadPoolExecutor(
+    16, 16, 0, TimeUnit.SECONDS,
+    new ArrayBlockingQueue<>(200),                    // bounded: at most 200 waiting
+    new ThreadPoolExecutor.AbortPolicy());            // -> RejectedExecutionException
+
+@PostMapping("/reports")
+ResponseEntity<?> create(@RequestBody ReportRequest r) {
+    try {
+        pool.execute(() -> reports.generate(r));
+        return ResponseEntity.accepted().build();
+    } catch (RejectedExecutionException e) {
+        return ResponseEntity.status(503).header("Retry-After", "5").build();   // shed load early
+    }
+}
+```
+
+**Pourquoi c'est un piège :** Les équipes disent « ajoutons des serveurs » et laissent les files sans limite. Une file sans limite transforme la surcharge en minutes de latence, puis en plantage par manque de mémoire.
+
+### 15. Coordination distribuée {#topic-coordination}
+
+**Imaginez :** une équipe qui travaille par courrier sans horloge commune : qui commande, qu'est-ce qui s'est passé en premier, et le collègue silencieux est-il parti ou juste lent ?
+
+#### Q60. 🟡 Que sont le consensus et l'élection de leader ? {#consensus-leader-election}
+
+**Réponse :**
+
+- **Consensus** : plusieurs nœuds se mettent d'accord sur une valeur même si certains tombent. Algorithmes : **Raft**, **Paxos**.
+- **Élection de leader** : ils s'accordent sur qui commande. Seul le leader écrit ou exécute la tâche.
+- Il faut une **majorité** : 3 nœuds survivent à 1 panne, 5 à 2. Un nombre pair n'apporte rien.
+- **Split brain** : deux nœuds se croient leader en même temps. La règle de majorité l'empêche : le côté minoritaire ne peut pas gagner.
+- N'écrivez pas le vôtre : utilisez etcd, ZooKeeper, ou votre base.
+
+**Exemple :**
+
+```text
+5 nœuds, le réseau se coupe en 3 | 2
+côté à 3 : élit un leader, continue de travailler
+côté à 2 : pas de majorité, refuse les écritures
+```
+
+#### Q61. 🟡 Pourquoi ne peut-on pas se fier aux horloges pour ordonner les événements ? {#clocks-ordering-events}
+
+**Réponse :**
+
+- Chaque machine a son horloge, et elles diffèrent de quelques millisecondes ou plus (**NTP**, le protocole de synchronisation, ne fait que réduire l'écart).
+- « L'horodatage le plus récent gagne » peut donc jeter en silence la vraie dernière écriture.
+- Une **horloge logique** (de Lamport) est un compteur qui voyage avec les messages : un effet a toujours un nombre plus grand que sa cause.
+- Une **horloge vectorielle** garde un compteur par nœud, et sait en plus dire que deux changements étaient **concurrents** (un vrai conflit).
+- Solution la plus simple : un seul écrivain qui distribue des **numéros de séquence** (par conversation, par compte).
+
+**Exemple :**
+
+```text
+A envoie « question » avec le compteur 4 -> B la reçoit et met son compteur à max(le sien, 4) + 1 = 5
+La « réponse » de B porte 5 : tout le monde peut la placer après la question
+```
+
+#### Q62. 🟡 Comment les nœuds savent-ils qu'un autre est mort ? {#failure-detection-gossip}
+
+**Réponse :**
+
+- **Heartbeat** : chaque nœud dit régulièrement « je suis vivant ». Un silence trop long signifie « soupçonné mort ».
+- On ne peut jamais distinguer mort et lent. Un délai court écarte des nœuds sains ; un long réagit tard.
+- **Gossip** (rumeur) : chaque nœud dit à quelques autres, au hasard, ce qu'il sait. La nouvelle atteint vite tout le cluster, sans superviseur central (Cassandra, Consul).
+
+**Exemple :**
+
+```text
+un heartbeat par seconde, suspect après 5 manqués -> 5 s pour s'en apercevoir
+une pause du ramasse-miettes de 7 s ressemble exactement à un plantage
+```
+
+#### Q63. 🔴 Pourquoi un lock distribué (Redis `SET NX`, ZooKeeper, ligne de base de données) n'est-il pas aussi sûr qu'il en a l'air, et que sont les fencing tokens ? {#isn-distributed-lock-redis-set}
+
+**Réponse :**
+
+Un **lock distribué** doit laisser un seul worker agir à la fois. Le piège : son détenteur peut se tromper en croyant le détenir encore.
+
+1. Le lock expire après un **TTL** (pour qu'un détenteur planté ne bloque pas tout le monde).
+2. Le worker A se fige (longue pause du ramasse-miettes, réseau lent) et le lock expire.
+3. Le worker B prend le lock.
+4. A se réveille et écrit. Les deux ont écrit.
+
+Vérifier « est-ce que je le détiens encore ? » juste avant d'écrire n'aide pas : la pause peut survenir après la vérification.
+
+Le remède est un **fencing token** : le service de lock donne un numéro toujours croissant ; le stockage refuse une écriture dont le numéro est inférieur à un numéro déjà vu.
+
+Si ce n'est pas possible, rendez l'action idempotente, ou utilisez une écriture conditionnelle (`WHERE version = ?`). Utilisez les locks pour éviter le travail en double (efficacité), pas pour garantir l'exactitude.
+
+Il arrive la même chose avec des horloges décalées, ou si le primaire Redis tombe avant d'avoir copié la clé du lock sur son réplica. Pour une vraie exclusion mutuelle, préférez les verrous de ligne ou contraintes d'unicité de la base, ou etcd/ZooKeeper avec fencing.
+
+**Exemple :**
+
+```text
+worker A: acquires lock, token=33   ── long GC pause ──────────────► writes (token=33)  REJECTED
+lock TTL expires
+worker B: acquires lock, token=34 ──► writes (token=34) OK   (storage remembers max token = 34)
+
+storage rule:  if request.token < max_seen_token: reject
+```
+
+```sql
+-- Optimistic alternative: the write only succeeds if nobody changed the row meanwhile.
+update accounts set balance = :new, version = version + 1
+where id = :id and version = :expected_version;      -- 0 rows updated -> conflict, retry
+```
+
+**Pourquoi c'est un piège :** `SET key value NX PX 30000` ressemble à un mutex. Il ne casse que pendant de rares pauses et failovers que les tests ne montrent jamais.
+
+#### Q64. 🔴 Filtre de Bloom, HyperLogLog, count-min sketch, arbre de Merkle : à quoi servent-ils ? {#probabilistic-data-structures}
+
+**Réponse :** de petites structures qui répondent à une question sur d'énormes données avec très peu de mémoire.
+
+| Structure | Question | Erreur | Usage |
+|---|---|---|---|
+| **Filtre de Bloom** | Cet élément est-il dans l'ensemble ? | « Non » est certain, « oui » peut être faux | Éviter des lectures disque pour des clés absentes ; « URL déjà explorée ? » |
+| **HyperLogLog** | Combien d'éléments *distincts* ? | Environ 1 % | Visiteurs uniques (Redis `PFADD`, `PFCOUNT`) |
+| **Count-min sketch** | Combien de fois cet élément est-il apparu ? | Peut surestimer | Produits les plus vus, clés chaudes |
+| **Arbre de Merkle** | Ces deux copies diffèrent-elles, et où ? | Aucune | Synchroniser des réplicas, Git, ne transférer que ce qui a changé |
+
+**Exemple :**
+
+```text
+1 milliard d'URL dans un ensemble exact de hachés : des dizaines de Go
+filtre de Bloom à 1 % de faux positifs :            environ 1,2 Go
+```
+
+Un arbre de Merkle compare un seul haché au sommet ; s'il diffère, il ne descend que dans les branches différentes.
+
+### 16. Styles d'architecture {#topic-architecture}
+
+**Imaginez :** un grand magasin avec des rayons (monolithe) ou une rue de petites boutiques spécialisées (microservices). La rue est souple, mais les marchandises doivent maintenant traverser la chaussée.
+
+#### Q65. 🟢 Monolithe, monolithe modulaire, microservices : quelle différence ? {#monolith-microservices-styles}
+
+**Réponse :**
+
+| Style | Forme | Avantage | Prix |
+|---|---|---|---|
+| **Monolithe** | Une application, un déploiement | Simple à construire, tester et exploiter | Les équipes se gênent quand il grandit |
+| **Monolithe modulaire** | Un déploiement, des modules internes stricts | Frontières claires, toujours simple | Demande de la discipline |
+| **Microservices** | Plusieurs services, chacun avec ses données | Déploiement et échelle indépendants | Pannes réseau, données distribuées, exploitation lourde |
+
+Dans une application, les **couches** séparent les rôles : contrôleur (HTTP) → service (règles métier) → repository (base).
+
+**Exemple :**
+
+```text
+monolithe :     shop.jar (catalogue + commandes + paiements) -> une base
+microservices : catalogue-svc -> db1,  order-svc -> db2,  payment-svc -> db3
+```
+
+#### Q66. 🟡 Quand un monolithe est-il préférable aux microservices, et quel est le vrai coût de choisir les microservices trop tôt ? {#monolith-better-choice-microservices-real}
+
+**Réponse :**
+
+Un monolithe est le meilleur choix par défaut pour une petite équipe, un produit jeune, ou un domaine pas encore clair.
+
+Découper trop tôt coûte cher :
+
+- de mauvaises frontières sont bien plus dures à corriger entre services que dans une même base de code,
+- une petite équipe exploite alors un système distribué dont elle n'a pas besoin.
+
+Les microservices paient quand l'indépendance des équipes, du déploiement ou de l'échelle est un problème que vous avez **maintenant**.
+
+**Exemple :**
+
+```text
+Year 1, 4-person team splits into "user-service", "order-service", "notification-service" —
+the actual bounded contexts weren't known yet, so "order" needs "user" data on every
+request: a chatty network call replaces what used to be one in-process join, and the team
+now debugs 3 deployments instead of 1 for every feature.
+```
+
+**Pourquoi c'est un piège :** « Les microservices sont le choix moderne et scalable » n'est pas un argument. Nommez la contrainte qui justifie le découpage.
+
+#### Q67. 🔴 Two-phase commit vs sagas — comment garde-t-on des données cohérentes entre plusieurs services sans base de données partagée ? {#two-phase-commit-sagas-keep}
+
+**Réponse :**
+
+**Two-phase commit (2PC)** : un coordinateur demande à chaque participant de *se préparer* (et de verrouiller), puis dit à tous de *valider*.
+
+- Vraiment atomique.
+- Mais les verrous restent tenus pendant l'échange, un coordinateur en panne laisse les participants **bloqués**, et beaucoup de brokers, d'API SaaS et de bases NoSQL ne le gèrent pas.
+
+**Saga** : une chaîne de transactions locales. Si une étape échoue, les précédentes sont annulées par des **actions de compensation** (rembourser, libérer le stock).
+
+- **Chorégraphie** : les services réagissent aux événements des autres. Simple avec peu d'étapes, dur à suivre ensuite.
+- **Orchestration** : un coordinateur garde l'état du processus. Plus facile à comprendre, surveiller et limiter dans le temps.
+
+Concevez en conséquence :
+
+- les états intermédiaires sont visibles (une commande reste « en attente »),
+- les compensations sont idempotentes, peuvent échouer, et demandent alors des retries ou un humain,
+- les étapes irréversibles (envoyer un e-mail, expédier) passent **en dernier**,
+- chaque étape publie son événement via une outbox.
+
+Le mieux est d'éviter la transaction distribuée : gardez les données fortement liées dans un même service.
+
+Le 2PC (standard **XA**) réduit aussi le débit : gardez-le pour une plateforme de confiance où tous les participants le gèrent.
+
+**Exemple :**
+
+```text
+Order saga (orchestrated):
+  1. Orders:    create order PENDING                  compensation: mark CANCELLED
+  2. Payments:  charge card                            compensation: refund
+  3. Inventory: reserve stock                          compensation: release stock
+  4. Shipping:  create shipment (irreversible - last)  compensation: n/a
+  step 3 fails  ->  refund (2), cancel order (1); each compensation is idempotent and retried
+```
+
+**Pourquoi c'est un piège :** « On utilise une saga » sans échec de compensation, idempotence, états intermédiaires visibles ni outbox est incomplet. « Exactement une fois » entre services veut en général dire au-moins-une-fois plus traitement idempotent.
+
+*Voir aussi :* [Messaging Q26](messaging-rabbitmq-kafka.md#saga-pattern-orchestration-choreography-trade) (orchestration vs chorégraphie) et [Messaging Q31](messaging-rabbitmq-kafka.md#design-saga-order-payment-inventory) (une saga détaillée).
+
+#### Q68. 🟡 Que sont l'architecture orientée événements et l'event sourcing ? {#event-driven-event-sourcing}
+
+**Réponse :**
+
+- **Orientée événements** : un service publie ce qui s'est passé (`OrderPlaced`) ; d'autres réagissent. L'émetteur ne sait pas qui écoute.
+  - Avantage : couplage faible, un consommateur peut être en panne, facile d'en ajouter un.
+  - Prix : cohérence à terme, traçage plus dur, doublons et changements de schéma.
+- **Event sourcing** : stocker la **liste des événements** comme vérité, et en calculer l'état courant.
+  - Avantage : historique complet, on peut reconstruire n'importe quelle vue.
+  - Prix : bien plus complexe ; les schémas des vieux événements vivent pour toujours.
+- Ce sont deux choses différentes : on peut échanger des événements entre services et garder des tables ordinaires.
+
+**Exemple :**
+
+```text
+table ordinaire : compte 7, solde = 70
+event sourcing :  Deposited 100, Withdrew 50, Deposited 20  -> solde = 70 (et on sait pourquoi)
+```
+
+#### Q69. 🟡 Qu'est-ce que CQRS, et quand cela vaut-il le coup ? {#cqrs-separate-reads-writes}
 
 **Symptôme.** Un seul modèle de données doit servir deux métiers opposés. Les écritures veulent un schéma **normalisé**, des règles strictes et de petites transactions. Les lectures veulent des formes **dénormalisées, pré-jointes** (« commande avec client, lignes et totaux ») et une mise à l'échelle différente. Les gros rapports verrouillent des lignes et ralentissent les paiements ; ajouter un index pour les lectures ralentit les écritures ; le modèle unique devient un compromis mauvais partout.
 
@@ -438,801 +1799,158 @@ OrderSummary get(long id) { return summaryReadModel.find(id); }   // table pré-
 
 **Pièges**
 
-- **Cohérence à terme.** Le côté lecture est mis à jour un instant après l'écriture. Après `POST /orders`, `GET /orders` peut ne pas encore montrer la nouvelle commande. Gérez-le : renvoyez l'objet créé dans l'appel d'écriture, affichez-le de façon optimiste dans l'UI, ou lisez côté écriture pour cet utilisateur ([Q19](#concrete-practical-choosing-eventual-consistency), [Q21](#read-own-writes-break-under)).
+- **Cohérence à terme.** Le côté lecture est mis à jour un instant après l'écriture. Après `POST /orders`, `GET /orders` peut ne pas encore montrer la nouvelle commande. Gérez-le : renvoyez l'objet créé dans l'appel d'écriture, affichez-le de façon optimiste dans l'UI, ou lisez côté écriture pour cet utilisateur ([Q35](#concrete-practical-choosing-eventual-consistency), [Q34](#read-own-writes-break-under)).
 - **Taxe de complexité.** Deux modèles, un projecteur, des schémas d'événements, du rejeu, la surveillance du retard de projection. Pour une simple appli CRUD (create/read/update/delete), c'est de la sur-ingénierie — n'utilisez pas CQRS « parce que c'est moderne ».
-- **Des événements perdus** cassent silencieusement le modèle de lecture. Utilisez l'outbox ([Q16](#update-database-publish-event-losing)), rendez les projecteurs idempotents (P5) et gardez la possibilité de reconstruire un modèle de lecture de zéro.
+- **Des événements perdus** cassent silencieusement le modèle de lecture. Utilisez l'outbox ([Q48](#update-database-publish-event-losing)), rendez les projecteurs idempotents ([sujet 14](#topic-reliability)) et gardez la possibilité de reconstruire un modèle de lecture de zéro.
 - Ne l'appliquez pas à tout le système ; seulement à la partie en conflit (ex. la recherche de commandes, le tableau de bord).
 
-**Évolutions :** plusieurs modèles de lecture pour différents écrans, index de recherche pour les requêtes texte ([Q10](#search-feature-fit-design-just)), event sourcing pour les domaines riches en audit.
+**Évolutions :** plusieurs modèles de lecture pour différents écrans, index de recherche pour les requêtes texte ([Q53](#search-feature-fit-design-just)), event sourcing pour les domaines riches en audit.
 
-### Tout assembler : un exemple {#p7}
+### 17. Exploitation et régions {#topic-operations}
 
-Les problèmes d'une boutique en ligne le jour du « Black Friday », chacun relié au bon problème :
+**Imaginez :** conduire une voiture. Un tableau de bord (supervision), des changements prudents (déploiements sûrs) et une roue de secours (reprise après sinistre).
 
-| Ce qui casse | Problème | Premier correctif |
+#### Q70. 🟢 Que sont les logs, les métriques et les traces ? {#observability-logs-metrics-traces}
+
+**Réponse :**
+
+| Signal | Répond à | Exemple |
 |---|---|---|
-| Pages produit lentes, CPU BD à 90 % sur des `SELECT` | P1 lectures | index sur `category_id`, cache des pages produit (TTL 5 min + jitter) |
-| Les insertions de commandes s'empilent pendant les soldes | P2 écritures | batcher les événements analytiques, les mettre en file (asynchrone) |
-| « Votre commande est en préparation » demande un statut en direct | P3 temps réel | SSE sur la page commande |
-| L'e-mail de confirmation + la facture PDF ralentissent le paiement | P4 tâches lentes | file + pool de workers, renvoyer `202` |
-| Le prestataire de paiement expire parfois | P5 fiabilité | timeout + backoff/jitter, clé d'idempotence, circuit breaker avec repli « réessayez plus tard » |
-| Les rapports bloquent les paiements | P6 séparer | modèle de lecture / réplica pour les rapports (CQRS niveau 1–2) |
+| **Métriques** | Y a-t-il un problème ? | Taux d'erreur, p99, CPU |
+| **Logs** | Que s'est-il passé ? | `order 42 payment refused: card expired` |
+| **Traces** | Où est passé le temps ? | Une requête à travers gateway → commande → paiement |
 
-Notez qu'aucun problème n'a demandé *tous* les outils. Corrigez celui que vous pouvez mesurer, puis mesurez à nouveau.
-
-## 🟢 Fondamentaux
-
-### Méthode
-
-#### Q1. Quelles étapes suivez-vous dans un entretien de system design, et comment répartissez-vous les 45 minutes ? {#steps-follow-system-design-interview}
-Exigences → estimation → API → modèle de données → conception haut niveau → approfondissement → goulots
-d'étranglement et compromis. En gros : 5 min pour clarifier les exigences fonctionnelles et non fonctionnelles
-(échelle, latence, cohérence, disponibilité), 5 min de calculs d'ordre de grandeur, 5 min d'API et de modèle de données,
-10 min de boîtes et flèches haut niveau, 15 min d'approfondissement sur un ou deux composants qui intéressent
-l'interviewer, 5 min sur les pannes, les goulots et la suite. Énoncez vos hypothèses à voix haute (« je suppose 100 M
-d'utilisateurs actifs par jour, lecture 100:1 ») pour que l'interviewer corrige tôt, et menez la discussion : il s'agit
-de montrer une méthode, pas de réciter une architecture apprise par cœur.
-
-Exemple (conception d'un fil d'actualité, 10 premières minutes) :
-
-```text
-Clarify:  "100M DAU, read-heavy 100:1, p99 < 300 ms, a few seconds of staleness OK?"   <- exigences non fonctionnelles d'abord
-Numbers:  100M x 10 views/day = 10^9/day ~ 12k req/s avg, ~50k peak   <- les chiffres décident cache/sharding
-API:      GET /feed?cursor=...&limit=20      POST /posts   <- pagination par curseur (Q11)
-Data:     posts(id, author, body, ts), follows(follower, followee)   <- puis boîtes et flèches (Q3), puis approfondissement
-```
-
-#### Q2. Quels ordres de grandeur faut-il connaître par cœur ? {#back-envelope-numbers-know-heart}
-Il faut des ordres de grandeur, pas de la précision.
-
-| Grandeur                          | Valeur                                  |
-|-----------------------------------|-----------------------------------------|
-| Secondes par jour                 | ~86 400 (≈ 10⁵)                         |
-| 1 M de requêtes/jour              | ≈ 12 req/s en moyenne                   |
-| Facteur de pic                    | 2 à 10× la moyenne                      |
-| Lecture RAM                       | ~100 ns                                 |
-| Lecture aléatoire SSD             | ~100 µs                                 |
-| Aller-retour même datacenter      | ~0,5 ms                                 |
-| Aller-retour intercontinental     | ~100–150 ms                             |
-| Un nœud Postgres                  | ~1–10k requêtes simples/s, ~To de données |
-| Un nœud Redis                     | ~100k ops/s                             |
-| Serveur d'appli stateless typique | ~1–5k req/s                             |
-| Enregistrement texte / image / vidéo (min.) | ~1 Ko / ~200 Ko / ~50 Mo      |
-
-**Exemple :** 100 M d'utilisateurs actifs × 10 lectures/jour = 10⁹ lectures/jour ≈ 12k lectures/s en moyenne, ~50k en
-pointe → quelques dizaines de serveurs d'appli plus un cache ; 100 M × 1 post/jour × 1 Ko ≈ 100 Go/jour ≈ 36 To/an de
-texte seul → il faut du sharding ou du stockage objet.
-
-#### Q3. Un serveur unique manque de CPU et de RAM. Décrivez l'évolution de l'architecture. {#single-server-runs-out-cpu}
-Chaque étape résout le seul goulot réellement observé : (1) **scaling vertical** d'abord — le moins cher, avec un
-plafond ; (2) **load balancer + N serveurs d'appli stateless** — les sessions doivent être externalisées ; (3) la base
-devient le goulot → **cache** des lectures chaudes (Redis) et **répliques en lecture** ; (4) fichiers statiques et médias
-vers **stockage objet (S3) + CDN** ; (5) le travail lent ou en rafale part dans une **file + workers** ; (6) quand un
-primaire unique ne tient plus les écritures → **partitionnement/sharding**. L'erreur à éviter : sauter à l'étape 6 dès le
-premier jour.
-
-```mermaid
-flowchart LR
-  C[Client] --> CDN
-  C --> LB[Load balancer]
-  LB --> A1[App]
-  LB --> A2[App]
-  A1 & A2 --> R[(Cache Redis)]
-  A1 & A2 --> P[(BD primaire)]
-  P --> RR[(Répliques en lecture)]
-  A1 & A2 --> Q[[File]] --> W[Workers]
-  CDN --> S3[(Stockage objet)]
-```
-
-#### Q4. Quelle est la différence entre la conception de haut niveau (HLD) et la conception de bas niveau (LLD) ? {#high-level-design-hld-low}
-La HLD est la vue d'ensemble — les grandes pièces du système (serveurs d'application, base de données, cache, file, CDN)
-et la façon dont les requêtes circulent entre elles. Concevoir Instagram au niveau HLD revient à se demander : où va la requête
-d'un utilisateur, où les données sont-elles stockées, que se passe-t-il quand le trafic augmente, qu'est-ce qui casse en premier et
-comment ce composant est-il mis à l'échelle ou rendu résilient. La LLD zoome sur une fonctionnalité précise et pose les
-questions au niveau de l'implémentation : pour une fonctionnalité « like » en particulier — que se passe-t-il quand l'utilisateur
-appuie sur like, quelle fonction/quel service le traite, comment vérifie-t-on que l'utilisateur a déjà aimé
-le post, comment le like est-il persisté, comment le compteur de likes est-il mis à jour sans compter deux fois
-le même utilisateur. Un entretien (et un vrai design doc) passe généralement de la HLD à une analyse approfondie d'un
-ou deux composants au niveau LLD, plutôt que de rester entièrement à un seul niveau du début à la fin.
-
-**Exemple (bouton « like ») :** le HLD dit *où* vivent les likes (app → BDD → cache) ; le LLD décide de la mécanique exacte.
-
-```sql
--- LLD : la clé primaire rend le double like impossible, le compteur ne bouge que sur un vrai insert
-WITH ins AS (
-  INSERT INTO likes (post_id, user_id) VALUES (:post, :user)
-  ON CONFLICT DO NOTHING RETURNING 1
-)
-UPDATE posts SET like_count = like_count + 1
-WHERE id = :post AND EXISTS (SELECT 1 FROM ins);
-```
-
-### Briques de base
-
-#### Q5. Qu'est-ce qu'un load balancer, et quel problème précis résout-il ? {#load-balancer-specific-problem-solve}
-Quand un serveur unique manque de CPU/RAM pour absorber un trafic croissant, ajouter un autre serveur
-n'aide que si les requêtes sont réellement réparties entre les deux — un load balancer se place devant
-plusieurs serveurs et décide lequel traite chaque requête entrante (round-robin, least-
-connections, ou des algorithmes plus sophistiqués), transformant « un serveur désormais surchargé » en
-« N serveurs qui se partagent la charge », et retirant aussi de la rotation un serveur défaillant pour que le trafic ne
-continue pas d'affluer vers quelque chose d'hors service. C'est le premier composant que la plupart des conceptions à mise à l'échelle horizontale
-introduisent, car sans lui, ajouter des serveurs n'aide pas vraiment — rien n'y route le trafic.
-
-**Exemple :**
-
-```nginx
-upstream app {
-    least_conn;   # envoie vers l'instance ayant le moins de connexions actives
-    server 10.0.1.11:8080 max_fails=3 fail_timeout=10s;   # 3 échecs -> retirée de la rotation pendant 10 s
-    server 10.0.1.12:8080 max_fails=3 fail_timeout=10s;
-}
-server { listen 80; location / { proxy_pass http://app; } }
-```
-
-#### Q6. Que signifie pour un service d'être stateless, et pourquoi est-ce important pour la mise à l'échelle et la résilience ? {#service-stateless-matter-scaling-resilience}
-Un service stateless ne conserve aucun état propre à une requête ou à un utilisateur **dans sa mémoire ou sur son disque local entre
-les requêtes** : tout ce qui est nécessaire pour traiter une requête arrive avec elle (paramètres, un token) ou est récupéré depuis un store externe (une
-base de données, un cache comme Redis, un stockage objet). N'importe quelle instance peut alors servir n'importe quelle requête, donc un load balancer peut répartir le trafic en
-simple round-robin (Q5) — sans sticky sessions — et l'on peut ajouter des instances pour scale out, remplacer une instance plantée sans
-perdre les données de personne, déployer avec des rolling updates et faire de l'autoscaling à la hausse comme à la baisse librement. L'état ne disparaît pas ; il migre vers la
-couche conçue pour le conserver, là où la réplication, les sauvegardes et la cohérence sont gérées délibérément. Endroits typiques
-où le statefulness s'infiltre : les sessions HTTP stockées dans la mémoire du serveur d'application (les déplacer vers un session store partagé ou utiliser un token signé), les fichiers écrits sur le disque
-local (utiliser un stockage objet), les caches in-process qui diffèrent d'une instance à l'autre (l'accepter, ou utiliser un cache partagé), les jobs planifiés qui s'exécutent sur chaque réplique (les exécuter sous verrou ou via un leader, Q30) et les connexions WebSocket, intrinsèquement stateful et qui nécessitent un backplane pub/sub partagé pour router les messages vers la bonne instance.
-Le statelessness est une propriété à préserver partout où c'est peu coûteux, pas un absolu : les caches, les connection pools et l'état préchauffé sont acceptables tant que leur perte ne coûte que de la performance,
-jamais de la correction.
+- Surveillez les quatre **signaux d'or** : latence, trafic, erreurs, saturation (à quel point c'est plein).
+- Alertez sur ce que ressentent les utilisateurs (erreurs, latence), pas sur chaque pic de CPU.
+- Mettez un **trace id** dans chaque ligne de log, pour suivre une requête entre services.
 
 **Exemple :**
 
 ```text
-Stateful:   POST /login  -> session kept in app-1's memory
-            next request lands on app-2 -> 401, user logged out   <- sticky sessions nécessaires, un crash perd toutes les sessions
-Stateless:  POST /login  -> signed JWT (or session id stored in Redis)
-            any instance validates it -> kill app-1 at any time, nobody notices
+alerte : taux d'erreur au paiement > 1 % pendant 5 min
+la métrique dit « appels de paiement lents » -> la trace montre 4,8 s chez le prestataire -> le log montre « timeout after retry 3 »
 ```
 
-#### Q7. Qu'est-ce que le caching, et quelle est l'idée de base de l'invalidation du cache ? {#caching-basic-idea-behind-cache}
-Le caching conserve une copie de données fréquemment demandées ou coûteuses à calculer dans une couche
-d'accès plus rapide (en mémoire, plus proche du client) pour que les requêtes répétées sur les mêmes données ne répètent pas
-à chaque fois le travail sous-jacent coûteux (une requête lente, un calcul lourd, un appel réseau).
-L'invalidation en est la moitié la plus difficile : dès que des données en cache sont servies à la place de la source de vérité, le
-cache doit être mis à jour ou expiré quand les données sous-jacentes changent, sinon les clients reçoivent des données périmées
-indéfiniment — les stratégies de base (expiration par TTL, invalidation explicite à l'écriture, et les
-patterns de lecture/écriture de la Q26) existent toutes parce que « on le met en cache et on l'oublie » sacrifie silencieusement
-la correction au profit de la vitesse tant que l'invalidation n'est pas délibérément conçue.
+Voir [Observabilité](observability.md).
+
+#### Q71. 🟢 Comment publier une nouvelle version sans risque ? {#deployment-strategies}
+
+**Réponse :**
+
+| Stratégie | Comment | Avantage | Prix |
+|---|---|---|---|
+| **Rolling** | Remplacer les instances une par une | Pas de capacité en plus | Deux versions tournent ensemble |
+| **Blue-green** | Démarrer un second environnement complet, basculer le trafic | Retour arrière instantané | Double capacité un moment |
+| **Canary** | Envoyer 1 à 5 % des utilisateurs sur la nouvelle version, puis élargir | Impact limité | Demande de bonnes métriques |
+| **Feature flag** | Livrer le code désactivé, l'activer plus tard | Publier sans déployer | Il faut retirer les vieux flags |
+
+Les changements de base doivent marcher avec les deux versions : **étendre** (ajouter la nouvelle colonne), migrer, puis **contracter** (supprimer l'ancienne).
 
 **Exemple :**
 
 ```text
-SET product:42 '{"price":19.9}' EX 300   # en cache 5 min : le TTL borne l'obsolescence
-GET product:42   # hit : aucune requête BDD
--- price changes in the DB (source of truth)
-DEL product:42   # invalidation explicite à l'écriture ; la lecture suivante recharge
+canary 5 % -> surveiller erreurs et p99 pendant 15 min -> 25 % -> 100 %
+les erreurs montent ? renvoyer vers l'ancienne version (rollback), puis enquêter
 ```
 
-#### Q8. Comment choisit-on entre une base relationnelle (SQL) et un store NoSQL lors de la conception d'un système ? {#relational-sql-database-nosql-store}
-Partir des **patterns d'accès et des besoins de cohérence**, pas de l'effet de mode. Une base relationnelle est le choix par défaut pour
-les données avec relations et invariants — commandes, paiements, inventaire — car elle offre des transactions ACID,
-des contraintes, des jointures et des requêtes ad hoc que l'on n'avait pas prévues, et PostgreSQL moderne gère une très grande
-échelle avec un primaire et des réplicas (Q23, Q20). NoSQL est une famille, et chaque type répond à une pression précise : un store
-**clé-valeur/document** (DynamoDB, MongoDB, Redis) pour des lookups simples par clé à très grande échelle et une latence
-prévisible, avec un schéma flexible ; un store **wide-column** (Cassandra) pour un très haut débit d'écriture sur plusieurs régions avec
-une cohérence ajustable ; un **moteur de recherche** (Elasticsearch/OpenSearch) pour la recherche plein texte et à facettes ; un store **graphe** pour des données
-fortement connectées ; un store **time-series** pour les métriques. Ce à quoi l'on renonce, c'est généralement la possibilité d'interroger autrement
-que par le chemin d'accès prévu, les transactions multi-lignes et l'intégrité référentielle, et il faut modéliser les données *autour des
-requêtes* (dénormaliser, dupliquer) et gérer soi-même l'incohérence qui en résulte. Une réponse pragmatique : commencer avec une base
-relationnelle comme système de référence, ajouter un store spécialisé (un cache, un index de recherche, une base time-series) comme copie *dérivée* quand une exigence
-mesurée l'impose, et ne choisir un NoSQL comme base principale que lorsqu'on peut nommer la raison précise — un volume d'écriture ou une taille de données qu'un
-seul cluster relationnel ne peut pas porter, un pattern d'accès par clé qui n'aura jamais besoin de jointures, ou des écritures multi-régions globales. « Schema-less » n'est pas
-un avantage en soi : le schéma existe toujours, dans le code de l'application, et c'est désormais là qu'on le fait respecter.
+#### Q72. 🟡 Que signifient RTO et RPO dans la planification de la reprise après sinistre, et comment guident-ils les décisions d'architecture ? {#rto-rpo-disaster-recovery-planning}
 
-**Exemple :**
+**Réponse :**
 
-```text
-orders, payments, inventory     -> PostgreSQL (ACID, FK, joins, ad-hoc reports)
-session by token, rate counters -> Redis (key lookup, sub-ms)
-product search with facets      -> Elasticsearch (derived copy of the SQL data)
-10M writes/s of device events   -> Cassandra / DynamoDB (partition key = device_id)   <- seulement ici on renonce aux jointures et aux transactions
-```
+- **RTO** (Recovery Time Objective) : combien de temps le système peut-il être en panne ? Il guide le failover et les serveurs de secours.
+- **RPO** (Recovery Point Objective) : combien de données récentes peut-on perdre, mesurées en temps ? Il guide la réplication et les sauvegardes.
 
-#### Q9. Quand place-t-on une file de messages dans une conception, et qu'apporte-t-elle ? {#put-message-queue-design-buy}
-Quand le producteur ne doit pas attendre le consommateur : **découplage** (l'émetteur fonctionne même si le récepteur est
-en panne), **lissage de charge** (un pic devient un backlog plutôt qu'une panne), **retry et fan-out** (plusieurs
-consommateurs, dead-letter queue pour les messages empoisonnés). Le prix : cohérence à terme, questions d'ordre et de
-doublons (at-least-once ⇒ consommateurs idempotents) et un composant de plus à exploiter. Une file convient aux e-mails,
-miniatures, indexation, analytics ; on n'y cache pas une réponse synchrone attendue par l'utilisateur.
+Le métier les décide ; vous les traduisez en mécanismes, et vous dites quand une cible (« zéro perte, zéro interruption ») coûte plus qu'elle ne vaut.
 
-**Exemple :**
-
-```text
-POST /signup -> INSERT user -> publish user.created -> 201 (fast)
-consumers: welcome-email | analytics | search-index (independent, each retries then DLQ)
-spike: 5k msg/s in, workers do 1k/s -> backlog grows 4k/s during the spike, drains after;
-without the queue the same spike hits the email provider directly and times out.
-```
-
-#### Q10. Comment une fonction de recherche s'intègre-t-elle ? Pourquoi pas simplement `LIKE '%terme%'` sur la base principale ? {#search-feature-fit-design-just}
-Un `LIKE` avec joker en tête ne peut pas utiliser un index B-tree et parcourt toute la table. La recherche demande un
-**index inversé** (terme → identifiants de documents, avec classement type BM25, stemming, tolérance aux fautes), ce
-que fournissent Elasticsearch/OpenSearch ou le full-text de Postgres. L'index est une **copie dérivée** : la base SQL reste
-la source de vérité et les changements alimentent l'index via un pipeline outbox/CDC ; il est donc cohérent à terme et
-toujours reconstructible. Commencez par `tsvector` de Postgres si les données sont petites ; passez à un moteur dédié
-quand le réglage de pertinence, les facettes ou le volume l'exigent.
-
-**Exemple :**
-
-```sql
--- scans the whole table: a leading wildcard cannot use a B-tree index
-SELECT id FROM products WHERE title LIKE '%laptop%';
-
--- Postgres full-text: inverted index (GIN) + ranking
-ALTER TABLE products ADD COLUMN tsv tsvector GENERATED ALWAYS AS
-  (to_tsvector('english', title || ' ' || coalesce(description, ''))) STORED;
-CREATE INDEX ON products USING gin (tsv);
-SELECT id FROM products WHERE tsv @@ plainto_tsquery('english', 'laptop bag')
-ORDER BY ts_rank(tsv, plainto_tsquery('english', 'laptop bag')) DESC LIMIT 20;
-```
-
-#### Q11. REST, gRPC ou GraphQL — comment choisir, et comment paginer une grande liste ? {#rest-grpc-graphql-paginate-large}
-REST pour les API publiques, cacheables, orientées ressources ; gRPC pour les appels internes service-à-service
-(binaire, schéma d'abord, streaming, faible latence) ; GraphQL quand de nombreux clients façonnent leur propre payload et
-que vous acceptez le coût de limitation de complexité des requêtes et un cache plus difficile. Pour les listes,
-préférez la **pagination par curseur (keyset)** (`WHERE id < :last ORDER BY id DESC LIMIT 20`) à `OFFSET` : l'offset est
-en O(n) sur les pages profondes et saute ou répète des lignes quand les données changent entre deux requêtes.
-
-**Exemple :**
-
-```text
-GET /posts?limit=2            -> {"items":[{"id":98},{"id":97}], "next_cursor":"97"}
-GET /posts?limit=2&cursor=97  -> SELECT ... WHERE id < 97 ORDER BY id DESC LIMIT 2   -- recherche d'index, même coût page 1 ou page 10 000
-                                 (a post inserted meanwhile does not shift the pages)
-```
-
-*Voir aussi :* [Persistence Q11](persistence-sql-postgres.md#offset-pagination-get-slower-less) pour la dégradation de `OFFSET` et le fonctionnement de la pagination keyset en SQL.
-
-## 🟡 Pièges seniors
-
-### Compromis
-
-#### Q12. Expliquez le théorème CAP avec un exemple concret — pourquoi un système distribué ne peut-il pas avoir les trois ? {#cap-theorem-concrete-distributed-system}
-**Réponse :** CAP énonce que pendant une partition réseau (P — une défaillance de communication entre
-des nœuds, qui dans tout système distribué réel *finira* par arriver), un système doit choisir
-entre Consistency (chaque lecture voit l'écriture la plus récente, ou une erreur) et Availability (chaque
-requête reçoit une réponse, même si elle ne reflète pas forcément la dernière écriture) — on ne peut pas avoir les deux
-pendant la partition, bien qu'on puisse avoir l'une des deux plus la tolérance au partitionnement. Un système CP (p. ex.
-un store de configuration fortement cohérent comme ZooKeeper/etcd) refuse de servir une lecture/écriture du côté
-minoritaire plutôt que de risquer de renvoyer des données périmées ou conflictuelles — il sacrifie la disponibilité à la
-cohérence. Un système AP (p. ex. Cassandra dans sa configuration typique, ou un service de panier d'achat)
-continue de servir des requêtes des deux côtés pendant la partition, en acceptant que les deux côtés puissent
-brièvement diverger, pour être réconciliés une fois la partition résorbée — il sacrifie la cohérence stricte à la
-disponibilité. Le point de niveau senior : c'est un compromis délibéré, fait système par système selon le mode de
-défaillance qui est réellement le pire pour ce cas d'usage précis (un grand livre bancaire penche CP ; un bouton « ajouter au panier »
-penche AP), et non une réponse « correcte » universelle.
-
-**Exemple :**
-
-```text
-Network link between region A and region B drops for 90 seconds.
-
-CP system (etcd-style):
-  region B (minority side) -> write request -> "unavailable: no quorum" (fails loudly)
-  region A (majority side) -> keeps serving, single source of truth preserved
-
-AP system (Cassandra-style, quorum relaxed to ONE):
-  region A -> accepts writes locally
-  region B -> also accepts writes locally
-  partition heals -> both sides' writes get reconciled/merged, possibly with conflicts
-```
-
-**Pourquoi c'est un piège :** les candidats récitent « CAP signifie en choisir deux sur trois » comme une règle générale, mais
-la tolérance au partitionnement n'est pas optionnelle dans un vrai système distribué — le choix réellement fait,
-à chaque fois, est C contre A pendant la partition précisément, et une réponse senior nomme *quel mode de
-défaillance précis* (une lecture périmée ou une requête rejetée) est le pire pour *ce* système, pas seulement le nom du
-théorème.
-
-#### Q13. CAP est cité dans chaque entretien — qu'ajoute PACELC ? {#cap-gets-quoted-every-interview}
-**Réponse :** CAP ne décrit que le comportement *pendant* une partition. PACELC ajoute le cas quotidien : en cas de
-**P**artition, choisir **A** ou **C** ; **E**lse (fonctionnement normal), choisir **L**atence ou **C**ohérence. Répliquer
-de façon synchrone vers une autre région donne la cohérence mais ajoute un aller-retour inter-région à chaque écriture ;
-répliquer en asynchrone est rapide mais les lecteurs peuvent voir des données périmées. La plupart des décisions réelles
-relèvent de la moitié « ELC », car les partitions sont rares alors que la latence se paie à chaque requête.
-
-**Exemple :**
-
-```text
-DynamoDB (défaut)    : PA/EL  -> disponible en partition, faible latence, lectures cohérentes à terme
-Spanner / CockroachDB: PC/EC  -> toujours cohérent, paie commit-wait / latence inter-région
-```
-
-**Pourquoi c'est un piège :** les candidats étiquettent une base « CP » ou « AP » comme si c'était figé ; la plupart des
-systèmes permettent de régler cela par opération (lectures quorum, lectures fortement cohérentes), et la réponse senior
-nomme le coût en latence de chaque choix.
-
-#### Q14. Fan-out à l'écriture ou à la lecture pour un fil d'actualité — et que casse l'échelle « célébrité » ? {#fan-out-write-fan-out}
-**Réponse :** Le *fan-out à l'écriture* (push) précalcule la timeline de chaque abonné à la création d'un post : la
-lecture est un seul accès cache, mais un utilisateur avec 50 M d'abonnés provoque 50 M d'écritures. Le *fan-out à la
-lecture* (pull) fusionne les posts des comptes suivis à la requête : écritures peu chères, lectures coûteuses et lentes.
-La production utilise un **hybride** : push pour les utilisateurs normaux, pull pour les célébrités, fusionnés à la lecture.
-
-**Exemple :**
-
-```text
-read(timeline):
-  ids = redis.lrange("tl:" + user, 0, 100)            # posts poussés
-  ids += recent_posts(celebrities_followed(user))      # tirés à la lecture
-  return hydrate(sort_by_rank(ids))[:20]
-```
-
-**Pourquoi c'est un piège :** choisir le push pur « parce que la lecture domine » ignore l'amplification d'écriture des
-comptes très suivis et des utilisateurs inactifs — on paie pour construire des timelines que personne ne lit.
-
-#### Q15. Comparez les algorithmes de rate limiting. Lequel choisir et où stocker les compteurs ? {#compare-rate-limiting-algorithms-one}
-**Réponse :** La *fenêtre fixe* est la plus simple mais autorise des rafales ×2 à la frontière de fenêtre. Le *journal de
-fenêtre glissante* est exact mais stocke chaque horodatage. Le *compteur de fenêtre glissante* approxime avec deux
-compteurs — peu coûteux et suffisant. Le *token bucket* autorise des rafales contrôlées et est utilisé par la plupart des
-gateways ; le *leaky bucket* lisse la sortie à un débit constant. Les compteurs vivent dans Redis, mis à jour
-**atomiquement** (script Lua ou `INCR` + `EXPIRE`), avec pour clé utilisateur/clé d'API/IP.
-
-**Exemple :**
-
-```text
--- token bucket dans Redis (Lua, atomique)
-tokens = min(capacity, tokens + (now - last) * refill_rate)
-if tokens >= 1 then tokens = tokens - 1; allow else reject(429, Retry-After) end
-```
-
-**Pourquoi c'est un piège :** un read-then-write depuis le serveur d'appli subit des races en concurrence, et un Redis
-central sur le chemin critique devient un point unique de défaillance — décidez si le limiteur **échoue ouvert**
-(disponibilité) ou **fermé** (protection) quand Redis est down.
-
-#### Q16. Comment mettre à jour la base *et* publier un événement sans perdre l'un des deux ? {#update-database-publish-event-losing}
-**Réponse :** Traité dans [Messaging Q27](messaging-rabbitmq-kafka.md#outbox-pattern-problem-solve) (outbox transactionnel) et [Messaging Q32](messaging-rabbitmq-kafka.md#compare-dual-writes-polling-outbox) (double écriture vs outbox par polling vs CDC).
-En bref : écrire la ligne métier et une ligne `outbox` dans la même transaction locale, laisser un relais publier en at-least-once, et rendre les consommateurs idempotents.
-
-#### Q17. Comment invalider une entrée de cache, et quelle race se cache derrière l'invalidation à l'écriture ? {#invalidate-cached-entry-race-hides}
-**Réponse :** (1) **TTL seul** — simple, péremption bornée ; (2) **invalider à l'écriture** (supprimer la clé après le
-commit en base) — plus frais, mais une race entre un lecteur qui remplit l'ancienne valeur et la suppression peut laisser
-une donnée périmée jusqu'au TTL ; (3) **invalidation pilotée par événements** via CDC ; (4) **clés versionnées**
-(`user:42:v17`) — on n'invalide jamais, on lit une nouvelle clé. Gardez toujours un TTL comme filet de sécurité.
-
-**Exemple :**
-
-```text
-T1 lecteur : cache miss, lit la BD (ancienne valeur)
-T2 écrivain : met à jour la BD, supprime la clé du cache
-T1 lecteur : écrit l'ANCIENNE valeur dans le cache   <- périmé jusqu'au TTL
-```
-
-**Pourquoi c'est un piège :** « mettre à jour le cache à l'écriture » a la même race plus des problèmes d'ordre ;
-supprimer est plus sûr que mettre à jour, et aucun des deux ne remplace un TTL.
-
-#### Q18. Pourquoi ne pas utiliser partout des auto-increments ou des UUID aléatoires dans un système distribué ? {#auto-increment-ids-random-uuids}
-**Réponse :** Le choix de clé primaire (`bigint` vs UUIDv4 vs UUIDv7) est traité dans [Persistence Q43](persistence-sql-postgres.md#auto-increment-bigint-random-uuid) ; le générateur distribué (Snowflake, ULID, dérive d'horloge) est traité dans Q40.
-En bref : l'auto-incrément exige un coordinateur et révèle les volumes, et les UUID aléatoires dispersent les insertions dans le B-tree. Préférer des identifiants ordonnés dans le temps.
-
-### Cohérence & réplication
-
-#### Q19. Donnez un exemple concret et pratique où l'on choisit la cohérence à terme plutôt que la cohérence forte, et expliquez pourquoi c'est le bon choix dans ce cas. {#concrete-practical-choosing-eventual-consistency}
-**Réponse :** Un « nombre de likes » ou « nombre d'abonnés » sur un réseau social est le cas d'école : afficher un compteur
-périmé de quelques secondes est tout à fait acceptable pour les utilisateurs, et l'alternative — une cohérence forte,
-exigeant une lecture/écriture coordonnée sur chaque réplique pour chaque like — ajouterait une vraie latence et réduirait la disponibilité pour une donnée dont la péremption n'a
-pratiquement aucun coût dans le monde réel. À l'inverse d'un solde de compte ou d'un stock au moment du paiement, où la même
-péremption pourrait signifier une double dépense ou une survente d'un article en stock limité — ces opérations
-justifient le coût en latence/disponibilité d'une cohérence plus forte (ou au minimum une vérification de cohérence
-au moment exact de la transaction) précisément parce que le coût d'une erreur y est réel
-et immédiat, contrairement à un compteur de likes.
-
-**Exemple :**
-
-```text
-Like count:       read from any replica, cached, off by a few -> nobody notices
-Checkout balance:  read must reflect the latest committed write, or two concurrent
-                    checkouts can both succeed against the same last unit of stock
-```
-
-**Pourquoi c'est un piège :** « cohérence à terme partout pour l'échelle » et « cohérence forte
-partout par sécurité » sont tous deux de mauvais choix par défaut — la réponse senior choisit par type de donnée selon
-le coût réel de la péremption pour ce champ précis, pas une politique uniforme pour tout le système.
-
-#### Q20. Quelle est la différence entre la réplication de base de données synchrone et asynchrone, et que sacrifie chacune ? {#synchronous-asynchronous-database-replication-each}
-**Réponse :** La réplication synchrone attend que la ou les répliques confirment avoir reçu et
-appliqué une écriture avant de l'acquitter auprès du client — elle garantit que la réplique n'est jamais en retard sur le
-primaire, au prix d'une latence d'écriture accrue (bornée par la réplique la plus lente) et d'une disponibilité réduite
-(si la réplique est injoignable, l'écriture se bloque-t-elle ou échoue-t-elle ?). La réplication asynchrone
-acquitte l'écriture dès que le primaire l'a, sans attendre les répliques — latence d'écriture plus faible, meilleure disponibilité, mais elle introduit
-un replication lag : une réplique peut être sensiblement
-en retard sur le primaire, et un failover vers cette réplique après la mort du primaire peut perdre les écritures les plus
-récentes, non encore répliquées. La plupart des systèmes à grande échelle choisissent l'async par défaut pour le
-bénéfice en latence/disponibilité, en acceptant le lag comme un compromis connu et surveillé, et réservent
-la réplication synchrone aux données pour lesquelles perdre ne serait-ce que quelques secondes d'écritures récentes lors d'un
-failover est réellement inacceptable.
-
-**Exemple :**
-
-```text
-Sync:  client -> primary -> [wait for replica ack] -> ack to client   (higher latency, no lag)
-Async: client -> primary -> ack to client -> (replica catches up later)  (lower latency, lag window)
-
-Primary fails during the lag window -> failover promotes the replica ->
-any write the replica hadn't yet applied is gone.
-```
-
-**Pourquoi c'est un piège :** les candidats présentent souvent la réplication async comme strictement pire (« on peut perdre
-des données ! ») sans nommer ce qu'elle apporte en échange — le piège fonctionne aussi dans l'autre sens : tout mettre
-en synchrone « par sécurité » impose discrètement un coût de latence et de disponibilité à des données
-qui n'avaient jamais besoin de cette garantie (voir Q19).
-
-#### Q21. Pourquoi read-your-own-writes se brise-t-il sous réplication asynchrone, et comment le corriger pour les données qui en ont besoin ? {#read-own-writes-break-under}
-**Réponse :** Avec la réplication async (Q20), une écriture atterrit sur le primaire et est acquittée avant que
-chaque réplique l'ait appliquée. Si la requête suivante du *même utilisateur* est une lecture routée vers une
-réplique en retard — une configuration courante, puisque les lectures sont généralement réparties entre les répliques pour
-le débit — elle peut renvoyer l'état d'avant l'écriture, donnant l'impression que l'action de l'utilisateur n'a pas
-pris effet. C'est un bug réellement déroutant pour l'utilisateur (« je viens de sauvegarder, où est-ce passé ? »),
-distinct d'un autre utilisateur qui voit des données périmées, ce qui est généralement tolérable. Correctifs : router les
-lectures d'un utilisateur vers le primaire (ou une réplique connue comme à jour) pendant une courte fenêtre juste après
-sa propre écriture ; passer un token/timestamp « read-your-own-writes » que le chemin de lecture compare au lag de la
-réplique avant de répondre depuis une réplique ; ou, pour les champs concernés, faire afficher par le client
-de façon optimiste ce qu'il vient d'écrire plutôt que de re-fetcher immédiatement.
-
-**Exemple :**
-
-```text
-t=0.00  user PATCHes /profile {bio: "new bio"} -> primary commits, acks -> client shows "saved"
-t=0.05  client re-fetches /profile to confirm -> load balancer routes to replica-3
-t=0.05  replica-3 hasn't applied the write yet -> returns bio: "old bio"
-        user sees their own save appear to have been silently reverted
-```
-
-**Pourquoi c'est un piège :** on le confond facilement avec le « la cohérence à terme suffit pour les
-données à faible enjeu » de la Q19 — mais l'enjeu ici ne tient pas à l'importance de la donnée, il tient à *qui* lit :
-une péremption vue par un autre utilisateur est généralement invisible et acceptable, alors qu'une péremption vue par
-l'*auteur* juste après sa propre écriture passe pour une fonctionnalité cassée.
-
-#### Q22. Two-phase commit vs sagas — comment garde-t-on des données cohérentes entre plusieurs services sans base de données partagée ? {#two-phase-commit-sagas-keep}
-**Réponse :** Le **two-phase commit (2PC)** coordonne une transaction atomique unique sur plusieurs ressources : un coordinateur demande à chaque participant de
-*prepare* (voter oui, en conservant les verrous), et ce n'est que si tous votent oui qu'il leur dit de *commit*. Il donne une forte atomicité mais à un
-prix : les participants conservent des verrous pendant le protocole, donc le débit et la disponibilité chutent ; le coordinateur est un point unique dont la défaillance entre les phases laisse
-les participants **bloqués dans le doute** ; et il exige que chaque participant le supporte (XA), ce que la plupart des message brokers, API SaaS et stores NoSQL ne font pas.
-Une **saga** remplace une transaction distribuée par une séquence de transactions locales, chacune publiant un événement ou une commande qui déclenche la suivante ; si une
-étape échoue, les étapes déjà terminées sont défaites par des **actions compensatoires** (rembourser le paiement, libérer le stock réservé) plutôt que rollbackées. Elle peut être
-**chorégraphiée** (les services réagissent aux événements des autres — simple pour peu d'étapes, difficile à suivre quand ça grossit) ou **orchestrée** (un coordinateur détient l'état du workflow — plus facile à
-raisonner, superviser et soumettre à des timeouts). Les conséquences à prévoir : les sagas sont **à cohérence à terme**, avec des états intermédiaires visibles par d'autres requêtes (une commande « pending » pendant un moment) ; les compensations doivent être
-**idempotentes** et peuvent elles-mêmes échouer (retry, puis alerter un humain) ; certaines actions ne peuvent pas être annulées (un email envoyé, un colis expédié), donc ordonner les étapes pour placer les
-irréversibles en dernier ; et chaque étape et son événement doivent être publiés de façon fiable avec un outbox (Q16) pour qu'un crash entre « write » et « publish » ne bloque pas la saga. En pratique : préférer éviter la
-transaction distribuée en gardant les données fortement couplées dans un seul service (Q32), utiliser des sagas pour les vrais processus métier inter-services, et n'utiliser le 2PC qu'au sein d'une seule
-plateforme de confiance où tous les participants le supportent et où la latence est acceptable.
-
-**Exemple :**
-
-```text
-Order saga (orchestrated):
-  1. Orders:    create order PENDING                  compensation: mark CANCELLED
-  2. Payments:  charge card                            compensation: refund
-  3. Inventory: reserve stock                          compensation: release stock
-  4. Shipping:  create shipment (irreversible - last)  compensation: n/a
-  step 3 fails  ->  refund (2), cancel order (1); each compensation is idempotent and retried
-```
-
-**Pourquoi c'est un piège :** les candidats répondent « on utilise des transactions distribuées » (un problème de disponibilité) ou « on utilise une saga » sans mentionner l'échec des compensations, l'idempotence, la visibilité des états
-intermédiaires ni l'outbox — et les affirmations « exactly-once » entre services cachent presque toujours du *at-least-once delivery plus traitement idempotent* (Q9, Q28).
-
-*Voir aussi :* [Messaging Q26](messaging-rabbitmq-kafka.md#saga-pattern-orchestration-choreography-trade) (orchestration vs chorégraphie) et [Messaging Q31](messaging-rabbitmq-kafka.md#design-saga-order-payment-inventory) (une saga détaillée).
-
-### Scaling & caching
-
-#### Q23. Mise à l'échelle horizontale vs verticale — quel est le vrai compromis ? {#horizontal-vertical-scaling-trade-off}
-**Réponse :** La mise à l'échelle verticale (une machine plus grosse — plus de CPU/RAM sur le même nœud) est plus simple (pas de
-complexité de systèmes distribués, pas de partitionnement de données à raisonner) mais a un plafond dur
-(il existe une plus grosse machine achetable) et un point unique de défaillance. La mise à l'échelle horizontale (plus de
-machines) n'a pas de plafond pratique et améliore la tolérance aux pannes, mais introduit une vraie complexité :
-load balancing, cohérence des données entre nœuds, latence réseau entre des composants qui étaient auparavant des appels
-in-process, et surcharge opérationnelle. La réponse pratique à laquelle aboutissent la plupart des systèmes : monter
-verticalement aussi loin que c'est raisonnable pour la simplicité, et recourir à l'horizontal quand
-le plafond du vertical ou le risque de point unique de défaillance devient la contrainte réelle, pas par défaut
-dès le premier jour pour un système qui n'en a pas encore besoin.
-
-**Exemple :**
-
-```text
-Vertical: db.small -> db.large -> db.2xlarge -> db.8xlarge -> ... -> biggest instance money buys
-          one machine, one failure domain, zero coordination code
-
-Horizontal: 1 node -> 3 nodes -> 20 nodes -> ...
-          needs: a load balancer, a partitioning/sharding scheme, replica consistency,
-          and monitoring for N failure domains instead of one
-```
-
-**Pourquoi c'est un piège :** « il suffit de scaler horizontalement, c'est plus moderne » est la réponse naïve — un candidat
-senior nomme la complexité réelle qu'achète la mise à l'échelle horizontale (partitionnement, cohérence, surcharge
-opérationnelle) au lieu de la traiter comme une mise à niveau gratuite, et sait dire clairement quand la mise à l'échelle verticale reste
-le bon choix.
-
-#### Q24. Comment choisit-on une clé de sharding de base de données, et que se passe-t-il avec un mauvais choix ? {#database-shard-key-happens-bad}
-**Réponse :** Une clé de sharding détermine sur quel shard physique vit une ligne donnée (généralement via un hash
-de la clé, ou un partitionnement par plage sur celle-ci) — l'objectif est de répartir à la fois le volume de données et, surtout,
-la *charge de requêtes/écritures* uniformément entre les shards. Un mauvais choix crée un « hot shard » : choisir
-une clé à faible cardinalité (p. ex. sharder par `country` alors que 80 % des utilisateurs sont dans un seul pays) ou une clé
-corrélée à un biais du pattern d'accès (un petit nombre de comptes générant une part disproportionnée
-de toute l'activité) place l'essentiel de la charge réelle sur un seul shard, peu importe l'uniformité de la répartition du
-*stockage*. Corriger une mauvaise clé de sharding après coup (re-sharder un système en production avec des
-données déjà inégalement réparties) est l'une des migrations les plus pénibles sur le plan opérationnel dans les
-systèmes distribués, ce qui explique précisément pourquoi le choix mérite un vrai examen avant que le système ne soit
-construit autour.
-
-**Exemple :**
-
-```text
-Sharded by `country`: 4 shards, one per region
-  shard(US) -> 80% of all users and all traffic  <- hot shard
-  shard(NZ), shard(IS), shard(LU) -> nearly idle
-
-Cluster-wide CPU on the main dashboard reads "35% utilized" while shard(US) sits at 95%.
-```
-
-**Pourquoi c'est un piège :** les métriques agrégées du cluster masquent complètement un hot shard — un candidat qui se contente de
-vérifier « le cluster est-il en surcapacité » rate le symptôme réel en production, qui se manifeste par la dégradation de la latence d'un seul
-shard alors que la moyenne sur toute la flotte a encore l'air saine.
-
-#### Q25. Qu'est-ce que le consistent hashing, et pourquoi l'utilise-t-on pour les caches distribués et le sharding plutôt que le simple hashing modulo ? {#consistent-hashing-used-distributed-caches}
-**Réponse :** Le simple hashing modulo (`hash(key) % N` pour choisir un serveur parmi N) pose un grave problème
-quand N change (un serveur est ajouté ou retiré) : le serveur assigné à presque toutes les clés change aussi,
-parce que le modulo lui-même a changé — pour un cache distribué, cela signifie qu'un changement de nœud invalide
-presque tout le cache d'un coup (un « cache stampede » qui frappe la base de données simultanément, S1 et S7).
-Le consistent hashing place serveurs et clés sur un anneau conceptuel, et chaque clé appartient au
-serveur suivant dans le sens horaire sur l'anneau — ajouter ou retirer un serveur ne remappe que les clés
-tombant précisément entre lui et son voisin, laissant la grande majorité des assignations clé-serveur
-inchangées.
-
-**Exemple :**
-
-```text
-Modulo, N=4->5 servers:  hash(key) % 4  vs  hash(key) % 5  -> ~80% of keys remap
-
-Consistent hashing, ring with a 5th server added:
-  only the keys between the new server and its counter-clockwise neighbor move
-  -> roughly 1/5 of keys remap, not 4/5
-```
-
-**Pourquoi c'est un piège :** les candidats savent généralement expliquer le problème du hashing modulo mais s'arrêtent avant le
-mécanisme qui le corrige — « le consistent hashing aide » sans la mécanique d'anneau/voisin est un nom
-sans explication, et la relance d'un intervieweur (« pourquoi seul ce sous-ensemble bouge-t-il ? ») expose
-immédiatement la lacune.
-
-#### Q26. Cache-aside, write-through ou write-behind — comment choisir une stratégie d'écriture de cache ? {#cache-aside-write-write-behind}
-**Réponse :** **Cache-aside** (lazy loading) : l'application vérifie d'abord le cache, et en cas de miss,
-lit dans la base de données et alimente le cache — simple, mais la première requête pour n'importe quelle clé est
-toujours un miss lent, et il y a un vrai risque de servir des données périmées jusqu'à l'expiration du TTL ou une
-invalidation explicite. **Write-through** : chaque écriture va au cache et à la base de données ensemble,
-de façon synchrone — garde le cache toujours cohérent, au prix d'une latence d'écriture accrue et de la mise en cache de
-données qui ne seront peut-être jamais lues. **Write-behind (write-back)** : les écritures vont au cache
-immédiatement et sont vidées de façon asynchrone vers la base de données plus tard — écritures les plus rapides, mais risque de perte
-de données si le cache tombe avant le flush. L'expiration par TTL est souvent superposée à n'importe laquelle d'entre elles
-comme simple filet de sécurité, bornant l'âge que peuvent atteindre les données périmées même si l'invalidation explicite est oubliée.
-
-**Exemple :**
-
-```python
-# Cache-aside
-def get_user(id):
-    if (u := cache.get(id)) is not None:
-        return u
-    u = db.query(id)
-    cache.set(id, u, ttl=300)
-    return u
-```
-
-**Pourquoi c'est un piège :** « il suffit d'ajouter un cache » sans nommer laquelle de ces trois stratégies, ni son
-compromis précis en péremption/latence, est le véritable anti-pattern contre lequel met en garde la blague classique —
-le signal en entretien est de choisir une stratégie délibérément selon le ratio lecture/écriture concerné,
-et non de réciter les trois comme des choix par défaut équivalents.
-
-#### Q27. Que résout réellement un CDN, et quand n'aide-t-il pas ? {#cdn-solve-help}
-**Réponse :** Un CDN met en cache du contenu sur des points de présence (edge) géographiquement proches des utilisateurs finaux, réduisant
-la latence et déchargeant le serveur d'origine du trafic pour du contenu identique pour tous les utilisateurs.
-Il est très efficace pour le contenu statique ou peu changeant (images, bundles JS/CSS, vidéo)
-et, avec la bonne configuration de cache-control, même pour du contenu semi-dynamique identique
-pour tous les utilisateurs pendant une courte fenêtre. Il n'aide *pas* pour du contenu réellement dynamique, par utilisateur et en temps
-réel — le mettre en cache à l'edge sert soit des données périmées/erronées au mauvais utilisateur, soit exige une
-clé de cache si granulaire qu'elle cesse complètement de fonctionner comme un cache partagé.
-
-**Exemple :**
-
-```text
-Cache-Control: public, max-age=86400          # product image — great CDN hit rate
-Cache-Control: private, no-store               # "your account balance" — must not be cached
-Cache-Control: private, max-age=0, must-revalidate  # personalized feed — edge can't help here
-```
-
-**Pourquoi c'est un piège :** « mets un CDN devant » est proposé comme correctif de performance par défaut même pour
-des endpoints intrinsèquement par utilisateur — le piège est de traiter le CDN comme de la vitesse gratuite au lieu de
-vérifier d'abord si la réponse est réellement partageable entre les requêtes.
-
-### Fiabilité
-
-#### Q28. Quel est le piège de l'idempotency key quand un client retente une écriture après un timeout ? {#idempotency-key-trap-client-retries}
-**Réponse :** Un client envoie une écriture (p. ex. « passer commande »), le serveur la traite et commit, mais
-la réponse est perdue en route ou le client expire avant qu'elle n'arrive — du point de vue du client,
-le résultat de la requête est inconnu, donc un client naïf retente exactement la même requête.
-Sans mécanisme explicite pour reconnaître « c'est la même requête logique, pas une nouvelle », le
-retry exécute l'écriture une seconde fois — une deuxième commande, un deuxième prélèvement. Le correctif est une
-idempotency key : le client génère une clé unique par opération logique (pas par tentative HTTP)
-et l'envoie à chaque tentative ; le serveur persiste la clé avec le résultat de la première
-exécution réussie et, en voyant une clé répétée, renvoie le résultat stocké au lieu de
-ré-exécuter l'écriture. Cela doit être garanti par une contrainte d'unicité au niveau de la couche de stockage,
-et pas seulement par une vérification en mémoire, sinon une course entre deux retries quasi simultanés peut encore laisser passer les deux.
-
-**Exemple :**
-
-```sql
-POST /orders
-Idempotency-Key: 7f3a9c21-...   <- same key on every retry of THIS logical request
-
-Attempt 1: times out client-side after the server already committed the order
-Attempt 2 (retry, same key): server finds the key already recorded -> returns the
-                              original order's result, does NOT insert a new row
-
-CREATE UNIQUE INDEX ON idempotency_keys (key);  -- the actual enforcement point
-```
-
-**Pourquoi c'est un piège :** « il suffit de retenter sur timeout, c'est plus sûr que de perdre la requête » est l'instinct —
-vrai pour les lectures, faux pour les écritures sans idempotence, et un candidat qui dit « il suffit de retenter »
-sans nommer le risque d'écriture en double n'a pas vraiment réfléchi à ce que « timeout » signifie : la
-requête a très bien pu réussir côté serveur sans que le client ne l'ait jamais su.
-
-#### Q29. Comment le backpressure et le load shedding maintiennent-ils un système surchargé en vie, et que se passe-t-il sans eux ? {#backpressure-load-shedding-keep-overloaded}
-**Réponse :** Tout système a un débit maximal ; quand le taux d'arrivée le dépasse, le travail s'accumule dans des files (thread pools, backlogs de connexions, files de messages), la **latence croît sans limite**, la mémoire se remplit, les timeouts se déclenchent, les clients retentent, et les retries ajoutent *encore plus* de
-charge — un effondrement auto-renforcé dont le système ne peut souvent pas se relever même après la fin du pic initial (une « metastable failure » ; voir S14). Deux
-mécanismes l'empêchent. Le **Backpressure** repousse la limite en amont : des files bornées qui bloquent ou rejettent quand elles sont pleines, un consommateur qui signale ce qu'il peut absorber
-(demande des reactive streams, fenêtres TCP, modèle pull de Kafka), et un producteur qui ralentit. Le **Load shedding** rejette délibérément le surplus tôt et à peu de frais —
-renvoyer `429`/`503` avec `Retry-After` immédiatement — pour que les requêtes acceptées soient servies vite ; prioriser par importance (health checks et clients payants avant le trafic batch) et rejeter
-d'abord le *moins précieux*. Pratiques complémentaires : des **timeouts** sur chaque appel distant (plus courts que le timeout de l'appelant lui-même, une deadline propagée
-en aval), des **retries avec backoff exponentiel et jitter** et un budget de retries, des **circuit breakers** pour cesser d'appeler une dépendance défaillante, des **bulkheads**
-(pools séparés pour qu'une dépendance lente ne puisse pas consommer tous les threads), et l'autoscaling comme *complément* — il réagit en minutes, alors que la surcharge
-arrive en secondes. Les files non bornées sont l'anti-pattern : elles transforment la surcharge en latence invisible puis finalement en crash out-of-memory.
-
-**Exemple :**
-
-```java
-// Bounded work queue: when full, reject immediately instead of queueing forever.
-ThreadPoolExecutor pool = new ThreadPoolExecutor(
-    16, 16, 0, TimeUnit.SECONDS,
-    new ArrayBlockingQueue<>(200),                    // bounded: at most 200 waiting
-    new ThreadPoolExecutor.AbortPolicy());            // -> RejectedExecutionException
-
-@PostMapping("/reports")
-ResponseEntity<?> create(@RequestBody ReportRequest r) {
-    try {
-        pool.execute(() -> reports.generate(r));
-        return ResponseEntity.accepted().build();
-    } catch (RejectedExecutionException e) {
-        return ResponseEntity.status(503).header("Retry-After", "5").build();   // shed load early
-    }
-}
-```
-
-**Pourquoi c'est un piège :** les équipes traitent la capacité comme « ajouter des serveurs » et laissent chaque file non bornée, si bien que le premier pic de trafic
-ou la première dépendance lente se convertit en minutes de latence et en une panne qui dure plus longtemps que le déclencheur. Échouer vite sous surcharge paraît une
-expérience utilisateur pire dans une démo, mais c'est ce qui garde le service disponible pour les requêtes qu'il peut servir.
-
-#### Q30. Pourquoi un lock distribué (Redis `SET NX`, ZooKeeper, ligne de base de données) n'est-il pas aussi sûr qu'il en a l'air, et que sont les fencing tokens ? {#isn-distributed-lock-redis-set}
-**Réponse :** Un lock est censé garantir qu'un seul worker à la fois effectue une action sur une ressource. Dans un système distribué, le détenteur du lock
-peut *se tromper en croyant le détenir encore* : le lock est acquis avec un **TTL** (pour qu'un détenteur planté ne bloque pas tout le monde indéfiniment), mais une longue pause GC, une VM bloquée ou un
-réseau lent peuvent amener le détenteur à continuer à travailler après l'expiration du bail — alors qu'un second worker a acquis le lock et travaille aussi. Les deux
-écrivent alors, et la garantie a silencieusement disparu. Le décalage d'horloge et le failover du service de lock lui-même (un primaire Redis qui plante avant de
-répliquer la clé du lock) produisent le même effet. Vérifier « détiens-je encore le lock ? » juste avant d'écrire n'y remédie pas, car la pause peut survenir entre la vérification et l'écriture. Le
-correctif robuste est un **fencing token** : le service de lock distribue un nombre strictement croissant à chaque attribution ; le worker envoie le token avec chaque écriture
-vers la ressource protégée, et c'est la *ressource* qui rejette toute écriture portant un token inférieur à un token déjà vu. Cela déplace la garantie de correction du détenteur du lock (peu fiable)
-vers la ressource (faisant autorité). Là où un fencing token n'est pas possible, concevoir l'action pour qu'elle soit **idempotente** (Q28) ou rendre l'écriture conditionnelle
-(`UPDATE ... WHERE version = ?`, optimistic locking), ce qui est souvent une alternative plus simple à un lock. Utiliser les locks pour l'*efficacité* (éviter le travail en double) plutôt que pour la *correction*
-sauf si l'on a du fencing ; pour une vraie exclusion mutuelle, préférer les verrous de ligne/contraintes d'unicité propres à la base de données, ou un système basé sur le consensus (etcd/ZooKeeper) avec fencing.
-
-**Exemple :**
-
-```text
-worker A: acquires lock, token=33   ── long GC pause ──────────────► writes (token=33)  REJECTED
-lock TTL expires
-worker B: acquires lock, token=34 ──► writes (token=34) OK   (storage remembers max token = 34)
-
-storage rule:  if request.token < max_seen_token: reject
-```
-
-```sql
--- Optimistic alternative: the write only succeeds if nobody changed the row meanwhile.
-update accounts set balance = :new, version = version + 1
-where id = :id and version = :expected_version;      -- 0 rows updated -> conflict, retry
-```
-
-**Pourquoi c'est un piège :** `SET key value NX PX 30000` dans un exemple de code ressemble à un mutex, et la défaillance
-n'apparaît que lors de la rare pause ou du failover qui n'arrive jamais dans les tests — alors deux workers facturent deux fois un client ou corrompent un fichier. La défense consiste à cesser de
-faire confiance à l'avis du détenteur du lock sur le lock.
-
-#### Q31. Que signifient RTO et RPO dans la planification de la reprise après sinistre, et comment guident-ils les décisions d'architecture ? {#rto-rpo-disaster-recovery-planning}
-**Réponse :** **RTO (Recovery Time Objective)** : combien de temps le système peut être indisponible avant que l'impact
-métier ne devienne inacceptable — guide les décisions sur l'automatisation du failover et l'infrastructure de secours.
-**RPO (Recovery Point Objective)** : quelle perte de données (mesurée en temps) est acceptable — guide
-les décisions de réplication et de fréquence de sauvegarde. Les deux sont des décisions métier, pas purement techniques
-— le travail d'un architecte est de traduire un RTO/RPO énoncé en mécanisme technique concret
-qui l'atteint réellement, et de challenger si un objectif énoncé (p. ex. « zéro perte de données, zéro
-interruption ») exigerait un coût ou une complexité disproportionnés par rapport au besoin métier réel qui le
-motive.
+Testez aussi les restaurations : une sauvegarde jamais restaurée n'est qu'un espoir.
 
 **Exemple :**
 
 ```text
 RTO = 5 min   -> needs automated failover to a hot standby, health checks, auto-promotion
-RPO = 0       -> needs synchronous replication for the affected data (Q20), not async
+RPO = 0       -> needs synchronous replication for the affected data (Q32), not async
 RTO = 4 hours -> a documented manual runbook and a warm (not hot) standby is enough
 ```
 
-**Pourquoi c'est un piège :** les candidats proposent parfois la configuration la plus robuste possible (multi-région
-synchrone, tout automatisé) sans tenir compte des objectifs énoncés — sur-construire face à un
-RTO/RPO plus souple que ce dont le métier a réellement besoin a son propre coût réel, ce n'est pas un choix par défaut sûr.
+**Pourquoi c'est un piège :** Construire le montage le plus solide possible quelles que soient les cibles est de la sur-ingénierie, pas un choix prudent.
 
-### Architecture & sécurité
+#### Q73. 🔴 Comment concevriez-vous un service pour qu'il s'exécute en active-active sur deux régions, et à quoi devez-vous renoncer ? {#design-service-run-active-active}
 
-#### Q32. Quand un monolithe est-il préférable aux microservices, et quel est le vrai coût de choisir les microservices trop tôt ? {#monolith-better-choice-microservices-real}
-**Réponse :** Un monolithe est le meilleur choix par défaut pour une petite équipe, un produit en phase initiale avec un
-modèle de domaine évolutif/flou, ou un système où la surcharge opérationnelle des systèmes distribués
-n'est pas encore justifiée par un besoin organisationnel ou de mise à l'échelle réel. Le coût réel des
-microservices prématurés : découper un système selon des frontières qui s'avèrent fausses (les vraies frontières
-du domaine n'étaient pas encore comprises) est bien plus coûteux à défaire à travers des frontières réseau et
-des déploiements séparés que de refactorer les frontières de modules au sein d'une seule base de code — et une petite équipe porte désormais
-aussi toute la charge opérationnelle d'un système distribué pour une échelle et une
-structure organisationnelle qui n'en avaient pas encore besoin. Les microservices méritent leur coût précisément quand la propriété indépendante par
-équipe, le déploiement indépendant et la mise à l'échelle indépendante deviennent de véritables contraintes, ressenties aujourd'hui.
+**Réponse :**
 
-**Exemple :**
+**Actif-actif** : les deux régions servent les utilisateurs **et acceptent des écritures**. Les utilisateurs ont un serveur proche, et perdre une région coûte peu d'interruption.
 
-```text
-Year 1, 4-person team splits into "user-service", "order-service", "notification-service" —
-the actual bounded contexts weren't known yet, so "order" needs "user" data on every
-request: a chatty network call replaces what used to be one in-process join, and the team
-now debugs 3 deployments instead of 1 for every feature.
-```
+La partie difficile, ce sont les données :
 
-**Pourquoi c'est un piège :** « les microservices sont le choix scalable/moderne » est proposé comme choix par défaut — une
-réponse senior nomme la contrainte *précise*, ressentie aujourd'hui, qui justifie le découpage, et n'hésite pas
-à dire qu'un monolithe est la bonne réponse pour une équipe qui n'a pas encore cette contrainte.
+| Choix | Résultat |
+|---|---|
+| Réplication asynchrone, les deux écrivent le même enregistrement | Rapide, mais **conflits** et perte de données égale au retard |
+| Réplication synchrone (consensus, comme Spanner) | Pas de conflits, mais chaque écriture paie un aller-retour inter-régions |
+| **Région d'attache par utilisateur** (la conception pratique) | Les écritures de chacun vont dans une région ; l'autre en garde une copie |
 
-#### Q33. Que centralise une API Gateway, et pourquoi la placer devant une architecture de microservices ? {#api-gateway-centralize-put-front}
-**Réponse :** Une API Gateway se place comme point d'entrée unique devant un ensemble de services backend,
-centralisant des préoccupations qui devraient sinon être dupliquées dans chaque service individuel :
-l'authentification/autorisation, le rate limiting, le routage des requêtes, la traduction de protocole, et souvent
-l'agrégation de réponses. Le compromis : c'est un nouveau point unique qui, s'il tombe, peut couper
-l'accès à chaque service derrière lui — ce qui explique pourquoi la disponibilité/redondance de la gateway est traitée avec
-le même sérieux que tout autre composant réellement critique du chemin, et pourquoi la logique de la gateway elle-même
-doit rester mince (routage et préoccupations transverses) plutôt que d'accumuler de la vraie
-logique métier.
+Les conflits se résolvent par last-write-wins (perd des mises à jour), des **CRDT** (types de données qui fusionnent sans conflit) ou la logique applicative. Gardez soldes et stocks à écrivain unique.
+
+Il faut aussi :
+
+- une bascule du trafic pilotée par health checks (geo-DNS ou load balancer global),
+- gérer le read-your-writes ([Q34](#read-own-writes-break-under)),
+- des consommateurs idempotents, des identifiants sans collision entre régions,
+- une **capacité de réserve** : la région survivante prend 100 % du trafic,
+- des déploiements une région à la fois.
+
+Cela double à peu près le coût. Beaucoup de systèmes sont mieux avec de l'**actif-passif** et un failover testé ; un vrai besoin de RTO/RPO ([Q72](#rto-rpo-disaster-recovery-planning)) doit justifier l'actif-actif.
+
+- des bases qui acceptent les écritures multi-régions (DynamoDB global tables, Cassandra, CockroachDB, Spanner),
+- chaque région chargée à moins de 50 % (ou avec un autoscaling rapide), car un mauvais déploiement ou une région perdue a un gros impact.
 
 **Exemple :**
 
 ```text
-client -> [API Gateway: authn, rate-limit, route] -> user-service
-                                                    -> order-service
-                                                    -> notification-service
-
-Gateway goes down -> every service behind it becomes unreachable, even though each
-individual service is still healthy on its own.
+user 42, home = eu-west:  writes -> eu-west | reads -> nearest region | us-east holds an async replica
+eu-west dies: health check flips geo-DNS -> us-east serves user 42; replication lag was 2 s -> RPO ~ 2 s
+capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 50% or autoscale fast
 ```
 
-**Pourquoi c'est un piège :** les candidats proposent une gateway comme un pur avantage (l'auth en un seul endroit !) sans
-nommer le SPOF qu'elle introduit — la relance à anticiper est « que se passe-t-il quand la gateway
-elle-même tombe », ce qui explique précisément pourquoi la redondance de la gateway est traitée aussi sérieusement que les
-services qu'elle protège.
+### 18. Sécurité {#topic-security}
 
-#### Q34. Citez plusieurs risques de l'OWASP Top 10 et comment vous atténuez chacun au niveau de la conception du système. {#name-several-owasp-top-10}
-**Réponse :** **Injection** (SQL, commande) : requêtes paramétrées/prepared statements, jamais
-d'entrée concaténée sous forme de chaîne dans une requête. **Broken authentication** : politiques de mots de passe robustes, MFA,
-gestion de session sécurisée, ne pas réinventer sa propre crypto/auth. **Sensitive data exposure** : chiffrer
-les données en transit (TLS) et au repos, ne pas journaliser les champs sensibles, minimiser ce qui est collecté/conservé
-dès le départ. **Broken access control** : appliquer l'autorisation côté serveur à chaque requête
-(ne jamais se fier à une seule vérification côté client), deny par défaut plutôt qu'allow par défaut. **Security
-misconfiguration** : pas d'identifiants par défaut, surface exposée minimale, dépendances patchées.
-**Cross-site scripting (XSS)** : échapper/assainir toute entrée utilisateur restituée dans du HTML, utiliser l'
-échappement intégré d'un framework plutôt qu'une interpolation de chaînes artisanale dans le markup.
-**Insecure deserialization** : ne jamais désérialiser une entrée non fiable vers des types arbitraires sans
-validation stricte. Le point au niveau conception du système : la sécurité est un ensemble de décisions de frontière
-délibérées (où l'entrée est-elle validée, où la sortie est-elle échappée, où l'autorisation est-elle appliquée)
-intégrées à l'architecture, et non une checklist appliquée après coup.
+**Imaginez :** un immeuble de bureaux : un badge à l'entrée (authentification), des règles sur les salles qu'il ouvre (autorisation), et des armoires fermées à clé (chiffrement).
+
+#### Q74. 🟢 Authentification, autorisation, sessions, jetons : qui est quoi ? {#authentication-authorisation-oauth-jwt}
+
+**Réponse :**
+
+- **Authentification** : *qui êtes-vous ?* **Autorisation** : *qu'avez-vous le droit de faire ?*
+- **Session** : le serveur garde votre connexion et donne au navigateur un identifiant dans un cookie. Facile à révoquer.
+- **JWT** (JSON Web Token) : un jeton signé qui porte votre identité. N'importe quel serveur peut le vérifier sans base, mais il est difficile à révoquer avant expiration : gardez-le court. Signé ne veut pas dire chiffré : chacun peut le lire.
+- **OAuth 2.0** : permet à une application d'agir pour vous sans votre mot de passe. **OpenID Connect** ajoute « se connecter avec... ».
+- **Chiffrez** en transit (TLS) et au repos. Ne stockez les mots de passe que sous forme de hachés lents et salés (bcrypt, Argon2). Gardez les secrets dans un gestionnaire de secrets, pas dans le code.
+
+**Exemple :**
+
+```text
+401 Unauthorized -> on ne sait pas qui vous êtes (connectez-vous)
+403 Forbidden    -> on le sait, et vous n'avez pas le droit de voir la commande 42 (ce n'est pas la vôtre)
+```
+
+#### Q75. 🟡 Citez plusieurs risques de l'OWASP Top 10 et comment vous atténuez chacun au niveau de la conception du système. {#name-several-owasp-top-10}
+
+**Réponse :**
+
+L'**OWASP** est une communauté qui recense les risques de sécurité web les plus courants.
+
+| Risque | Défense |
+|---|---|
+| **Injection** (SQL, commande) | Requêtes paramétrées ; jamais de concaténation d'entrées dans une requête |
+| **Authentification défaillante** | MFA (plusieurs facteurs), bibliothèques éprouvées, pas de crypto maison |
+| **Exposition de données sensibles** | TLS, chiffrement au repos, pas de données sensibles dans les logs, collecter moins |
+| **Contrôle d'accès défaillant** | Vérifier les droits sur le serveur à chaque requête ; refuser par défaut |
+| **Mauvaise configuration** | Pas de mots de passe par défaut, surface exposée minimale, dépendances à jour |
+| **XSS** (cross-site scripting) | Échapper les saisies affichées ; utiliser l'échappement du framework |
+| **Désérialisation non sûre** | Ne jamais transformer une entrée non fiable en objets arbitraires sans validation |
+
+La sécurité se conçoit : décidez où l'entrée est validée, la sortie échappée et les droits vérifiés.
+
+Imposez aussi des règles de mot de passe solides et une gestion de session sûre.
 
 **Exemple :**
 
@@ -1245,18 +1963,16 @@ PreparedStatement ps = conn.prepareStatement("SELECT * FROM users WHERE email = 
 ps.setString(1, input);
 ```
 
-**Pourquoi c'est un piège :** les candidats énumèrent bien les risques mais les traitent comme une checklist à mentionner, pas comme des
-frontières autour desquelles concevoir — la relance qui sépare vraiment une réponse senior est « où dans
-l'architecture cela est-il appliqué, et un appelant peut-il contourner cette couche » (une vérification d'autorisation
-uniquement côté client est la version la plus courante de cette lacune en pratique).
+**Pourquoi c'est un piège :** Lister les risques ne suffit pas. Dites *où* chaque défense est appliquée et si un appelant peut la contourner. Un contrôle fait seulement dans le navigateur est la faille classique.
 
 Voir aussi : le module [Sécurité](security.md) pour les détails au niveau du code (JWT, IDOR, SSRF, CSRF, supply chain).
 
-## 🔴 Expert / Ouvert
+### 19. Exercices de conception {#topic-design}
 
-### Exercices de conception
+**Imaginez :** de vrais examens. Chacun réutilise les briques précédentes. Essayez 30 à 45 minutes avec la méthode du sujet 1 avant de lire. Ils vont du plus facile au plus difficile.
 
-#### Q35. Concevez un raccourcisseur d'URL (bit.ly). Couvrez génération d'ID, stockage, redirections et échelle. {#design-url-shortener-bit-ly}
+#### Q76. 🟡 Concevez un raccourcisseur d'URL (bit.ly). Couvrez génération d'ID, stockage, redirections et échelle. {#design-url-shortener-bit-ly}
+
 **Exigences :** créer un lien court, rediriger, alias personnalisé/expiration optionnels, analytics. Non fonctionnel :
 redirection p99 < 50 ms, lecture:écriture 100:1, hautement disponible, liens jamais réutilisés.
 
@@ -1287,87 +2003,126 @@ flowchart LR
 compte) ; les alias personnalisés exigent une contrainte d'unicité ; l'abus/phishing demande un contrôle de réputation de
 l'URL à la création.
 
-#### Q36. Concevez un système de chat type WhatsApp ou Slack (1:1 et groupes, accusés de réception, utilisateurs hors ligne). {#design-chat-system-like-whatsapp}
-**Exigences :** envoi/réception en temps réel, historique, groupes, envoyé/délivré/lu, push vers les appareils hors
-ligne. Non fonctionnel : faible latence, ordre par conversation, aucune perte de message.
+#### Q77. 🟡 Concevez un générateur d'identifiants uniques distribué (et dites ce que vous sacrifiez). {#design-distributed-unique-id-generator}
+
+Exigences : 64 bits, approximativement ordonné dans le temps, pas de goulot central, ~100k ids/s pour le cluster.
+
+- **Layout Snowflake :** 1 bit de signe | 41 bits de timestamp (≈ 69 ans) | 10 bits d'id worker | 12 bits de séquence.
+  Chaque worker génère localement ; la séquence repart à zéro chaque milliseconde.
+- Les **ids de worker** viennent de ZooKeeper/etcd ou d'un bail en BD au démarrage ; un worker qui perd son bail doit
+  cesser d'émettre.
+- **Régression d'horloge :** si `now < lastTimestamp`, attendre ou échouer — ne jamais émettre d'ids. Surveiller la dérive NTP.
+- **Alternatives :** serveurs de tickets en BD (auto-increment avec pas N, un par nœud — simple, goulot), UUIDv7
+  (128 bits, pas de registre de workers), service compteur à plages (utilisé en Q76).
+- **Sacrifie :** l'ordre global strict — les ids ne sont ordonnés qu'à l'écart de millisecondes entre workers ; ne les
+  utilisez donc jamais pour décider « qui est arrivé en premier » entre machines ; utilisez une horloge logique ou un
+  écrivain unique pour cela.
+
+**Exemple :**
+
+```python
+def next_id():
+    ts = now_ms()
+    if ts < last_ts: raise ClockMovedBackwards   # refuser d'émettre plutôt que risquer des doublons
+    if ts == last_ts:
+        seq = (seq + 1) & 0xFFF   # 4096 ids par ms et par worker
+        if seq == 0: ts = wait_next_ms()
+    else:
+        seq = 0
+    last_ts = ts
+    return ((ts - EPOCH) << 22) | (worker_id << 12) | seq
+```
+
+#### Q78. 🟡 Comparez les algorithmes de rate limiting. Lequel choisir et où stocker les compteurs ? {#compare-rate-limiting-algorithms-one}
+
+**Réponse :**
+
+Un **rate limiter** plafonne le nombre de requêtes d'un client sur une période.
+
+| Algorithme | Idée | Remarque |
+|---|---|---|
+| Fenêtre fixe | Compter par minute | Simple, autorise le double de la limite à la jonction des fenêtres |
+| Journal glissant | Garder chaque horodatage | Exact, consomme de la mémoire |
+| Compteur à fenêtre glissante | Mélange pondéré de la fenêtre courante et de la précédente | Peu coûteux et suffisant |
+| **Token bucket** | Des jetons se rechargent à rythme constant ; une requête en dépense un | Autorise des rafales contrôlées ; le choix de la plupart des gateways |
+| Leaky bucket | Les requêtes sortent à débit constant | Sortie lissée |
+
+Stockez les compteurs dans Redis, mis à jour **atomiquement** (script Lua, ou `INCR` + `EXPIRE`), par utilisateur, clé d'API ou IP.
+
+**Exemple :**
+
+```text
+-- token bucket dans Redis (Lua, atomique)
+tokens = min(capacity, tokens + (now - last) * refill_rate)
+if tokens >= 1 then tokens = tokens - 1; allow else reject(429, Retry-After) end
+```
+
+**Pourquoi c'est un piège :** Lire puis écrire depuis le serveur applicatif crée une race. Et si Redis tombe, décidez : **fail open** (laisser passer, le service reste disponible) ou **fail closed** (bloquer, il reste protégé).
+
+#### Q79. 🔴 Concevez un rate limiter comme composant de système distribué. Quelles sont les considérations d'échelle ? {#design-rate-limiter-distributed-system}
+
+**Réponse :**
+
+Choisissez d'abord l'algorithme (en général token bucket, voir [Q78](#compare-rate-limiting-algorithms-one)). La question difficile est **où vit le compteur** quand il y a plusieurs instances.
+
+- Un compteur dans chaque instance est faux : N instances autorisent N fois la limite.
+- Utilisez un stockage **partagé** (Redis, opérations atomiques).
+- Ce stockage est alors sur le chemin critique : choisissez fail open ou fail closed, et gardez l'aller-retour supplémentaire rapide.
+
+**Exemple :**
+
+```text
+Per-instance counter (wrong at scale):
+  instance-1: allows 100/min   instance-2: allows 100/min   instance-3: allows 100/min
+  -> a client behind a load balancer effectively gets ~300/min, not the intended 100/min
+
+Shared Redis counter (correct):
+  INCR rate:user123:2026-09-16T10:05      # atomic; EXPIRE ... 60 only when the result is 1
+  every instance checks the SAME counter -> the limit is 100/min, cluster-wide
+
+Scale: 1M checks/s vs ~100k ops/s per Redis node -> shard counters by key over 10+ nodes,
+       or let each instance lease a batch of tokens (e.g. 50) and sync every 100 ms
+```
+
+**Pourquoi c'est un piège :** Les candidats sur-préparent l'algorithme. Le bug qui casse à l'échelle est de garder l'état par instance.
+
+#### Q80. 🔴 Concevez un store clé-valeur distribué. {#design-key-value-store}
+
+**Exigences :** `put(clé, valeur)` et `get(clé)`, des données plus grosses qu'une machine, disponible quand des nœuds meurent. Non fonctionnel : latence de quelques ms, cohérence réglable.
 
 **Conception :**
 
 ```mermaid
 flowchart LR
-  A[Client A] <-->|WebSocket| G1[Gateway chat 1]
-  B[Client B] <-->|WebSocket| G2[Gateway chat 2]
-  G1 --> MS[Service de messages]
-  MS --> DB[(Messages : Cassandra, partition = conversation)]
-  MS --> BUS[[Pub/Sub par gateway]]
-  BUS --> G2
-  MS --> PN[Notifications push] -.hors ligne.-> B
-  G1 & G2 --> PR[(Présence / table de sessions dans Redis)]
+  C[Client] --> CO[Nœud coordinateur]
+  CO --> N1[(Nœud 1)]
+  CO --> N2[(Nœud 2)]
+  CO --> N3[(Nœud 3)]
+  N1 <-. gossip .-> N2 <-. gossip .-> N3
 ```
 
-- **Connexions :** WebSockets longue durée sur des gateways quasi stateless ; une table Redis `user → gateway` indique au
-  service de messages où livrer. Une gateway gère ~100k connexions, donc 50 M d'utilisateurs simultanés ≈ 500+ gateways.
-- **Flux :** persister d'abord, puis router : écrire dans le store → publier vers la gateway du destinataire → ack à
-  l'émetteur (`sent`) → ack du destinataire (`delivered`) → accusé de lecture. Les utilisateurs hors ligne reçoivent un
-  push et récupèrent depuis le store à la reconnexion via `since=last_seen_id`.
-- **Ordre et ids :** un numéro de séquence monotone par conversation (écrivain unique par partition de conversation) —
-  pas l'heure murale. Les clients dédoublonnent par id de message car les retries sont at-least-once.
-- **Groupes :** les petits groupes font un fan-out à l'écriture par membre ; les très gros canaux stockent une fois et
-  laissent les membres lire.
-- **Stockage :** lourd en écriture, append-only, accès par conversation + plage de temps → store wide-column partitionné
-  par `conversation_id`, clusterisé par id de message.
+| Besoin | Outil | Sujet |
+|---|---|---|
+| Répartir les données | Consistent hashing avec nœuds virtuels | [10](#topic-partitioning) |
+| Survivre aux pannes | Copier chaque clé sur les N = 3 nœuds suivants de l'anneau | [9](#topic-replication) |
+| Choisir la cohérence | Quorum : W et R | [9](#topic-replication) |
+| Écritures rapides | Sur chaque nœud : journal d'écriture anticipée + arbre LSM | [7](#topic-storage) |
+| Détecter les nœuds morts | Gossip et heartbeats | [15](#topic-coordination) |
+| Nœud brièvement absent | **Hinted handoff** : un autre nœud garde ses écritures et les lui rend | |
+| Réparer les copies | Arbres de Merkle | [15](#topic-coordination) |
+| Écritures concurrentes | Horloges vectorielles, ou last write wins | [15](#topic-coordination) |
 
-**Compromis :** le chiffrement de bout en bout déplace la gestion des clés vers les clients et casse la recherche côté
-serveur ; les mises à jour de présence sont bavardes — limitez et groupez-les.
+**Compromis :** disponible et cohérent à terme (Dynamo, Cassandra) ou cohérent avec un leader par partition (style etcd). Pas de jointures, pas de requêtes par valeur.
 
-#### Q37. Concevez un service de stockage et de synchronisation de fichiers (Dropbox / Google Drive). {#design-file-storage-sync-service}
-**Idée centrale :** séparer les **métadonnées** (petites, transactionnelles, SQL) des **blocs** (gros, immuables, stockage objet).
+**Exemple :**
 
-```mermaid
-flowchart LR
-  CL[Client + watcher local] -->|upload des blocs| BS[Service de blocs] --> S3[(Stockage objet)]
-  CL -->|commit de version| MD[Service de métadonnées] --> DB[(SQL : fichiers, versions, listes de blocs)]
-  MD --> N[[File de notifications]] --> CL2[Autres appareils]
+```text
+put("cart:42", ...) avec N=3, W=2 : envoyé à 3 nœuds, OK après 2 réponses
+un nœud en panne : ça fonctionne encore ; il rattrape ensuite grâce au hinted handoff
 ```
 
-- **Découpage :** découper les fichiers en blocs d'environ 4 Mo, hasher chacun (SHA-256). N'uploader que les blocs que le
-  serveur n'a pas — d'où **sync delta**, **déduplication** entre versions et utilisateurs, et uploads reprenables.
-- **Commit :** une version de fichier est une liste de hashes de blocs ; le commit de métadonnées est atomique et utilise
-  un contrôle de version (concurrence optimiste) — en cas de conflit, garder les deux et créer une « copie en conflit ».
-- **Sync :** les appareils gardent un canal long-poll/WebSocket vers le service de notifications, puis tirent les
-  changements depuis leur dernier curseur.
-- **Durabilité :** stockage objet avec réplication inter-AZ ou erasure coding ; ramasser les blocs non référencés avec un
-  délai, car un bloc peut redevenir référencé par un upload concurrent.
+#### Q81. 🔴 Concevez la saisie semi-automatique (typeahead) d'une barre de recherche. {#design-typeahead-search-autocomplete-search}
 
-**Compromis :** la déduplication entre utilisateurs révèle « ce fichier existe-t-il » sauf si limitée à un tenant ; des
-blocs plus gros donnent moins de requêtes mais une moins bonne efficacité du delta.
-
-#### Q38. Concevez un service de streaming vidéo (YouTube / Netflix) : upload, traitement et lecture. {#design-video-streaming-youtube-netflix}
-```mermaid
-flowchart LR
-  U[Uploader] -->|upload reprenable| RAW[(Bucket brut)]
-  RAW --> Q[[File de jobs]] --> T[Workers de transcodage : 240p...4K, HLS/DASH]
-  T --> OUT[(Bucket de segments)] --> CDN
-  CDN --> P[Player]
-  P --> MAN[Manifeste / API de métadonnées] --> DB[(BD de métadonnées)]
-```
-
-- **Chemin d'upload (écriture, rare) :** direct vers le stockage objet via URLs pré-signées pour que les serveurs d'appli
-  ne fassent jamais transiter des gigaoctets ; une file déclenche le transcodage en plusieurs résolutions/débits,
-  découpées en **segments** de 2–10 s (HLS/DASH) pour paralléliser le travail entre workers.
-- **Chemin de lecture (énorme) :** le player récupère un manifeste puis les segments depuis le CDN, et **adapte le
-  débit** à la bande passante mesurée. Plus de 95 % des octets sont servis par l'edge : le CDN est le vrai levier
-  d'échelle.
-- **Chiffres :** 1 heure de 1080p ≈ 3–5 Go ; 1 M de spectateurs simultanés × 5 Mbit/s = 5 Tbit/s — aucune origine ne peut
-  servir cela, d'où CDN plus caches dans les FAI (Netflix Open Connect). Le contenu populaire est pré-positionné en heures
-  creuses ; la longue traîne est tirée à la demande.
-- Les **métadonnées** (titre, vues, commentaires) sont une BD shardée classique + cache ; les compteurs de vues utilisent
-  des compteurs approximatifs (incréments groupés via une file).
-
-**Compromis :** plus de rendus coûtent du stockage et du temps de transcodage (encoder plus agressivement les titres
-populaires, paresseusement les rares) ; le DRM et les URLs signées compliquent le chemin CDN.
-
-#### Q39. Concevez la saisie semi-automatique (typeahead) d'une barre de recherche. {#design-typeahead-search-autocomplete-search}
 **Exigences :** suggestions en ~100 ms pendant la frappe, top-k par popularité, assez frais pour les tendances.
 
 - **Structure de données :** un **trie** où chaque nœud met en cache ses top-k complétions ; la recherche est en O(longueur
@@ -1393,229 +2148,82 @@ GET /suggest?q=iph  ->  GET sug:v42:iph   (one key lookup, no trie walk at reque
 publish sug:v43:* offline, then flip the "current version" pointer atomically
 ```
 
-#### Q40. Concevez un générateur d'identifiants uniques distribué (et dites ce que vous sacrifiez). {#design-distributed-unique-id-generator}
-Exigences : 64 bits, approximativement ordonné dans le temps, pas de goulot central, ~100k ids/s pour le cluster.
+#### Q82. 🔴 Concevez un robot d'exploration du web (web crawler). {#design-web-crawler}
 
-- **Layout Snowflake :** 1 bit de signe | 41 bits de timestamp (≈ 69 ans) | 10 bits d'id worker | 12 bits de séquence.
-  Chaque worker génère localement ; la séquence repart à zéro chaque milliseconde.
-- Les **ids de worker** viennent de ZooKeeper/etcd ou d'un bail en BD au démarrage ; un worker qui perd son bail doit
-  cesser d'émettre.
-- **Régression d'horloge :** si `now < lastTimestamp`, attendre ou échouer — ne jamais émettre d'ids. Surveiller la dérive NTP.
-- **Alternatives :** serveurs de tickets en BD (auto-increment avec pas N, un par nœud — simple, goulot), UUIDv7
-  (128 bits, pas de registre de workers), service compteur à plages (utilisé en Q35).
-- **Sacrifie :** l'ordre global strict — les ids ne sont ordonnés qu'à l'écart de millisecondes entre workers ; ne les
-  utilisez donc jamais pour décider « qui est arrivé en premier » entre machines ; utilisez une horloge logique ou un
-  écrivain unique pour cela.
+**Exigences :** télécharger des milliards de pages, suivre leurs liens, les revisiter. Non fonctionnel : scalable, **poli** (ne jamais inonder un site), robuste face aux pièges.
 
-**Exemple :**
+**Estimation :** 1 milliard de pages par mois ≈ 400 pages/s ; 100 Ko par page ≈ 100 To par mois.
 
-```python
-def next_id():
-    ts = now_ms()
-    if ts < last_ts: raise ClockMovedBackwards   # refuser d'émettre plutôt que risquer des doublons
-    if ts == last_ts:
-        seq = (seq + 1) & 0xFFF   # 4096 ids par ms et par worker
-        if seq == 0: ts = wait_next_ms()
-    else:
-        seq = 0
-    last_ts = ts
-    return ((ts - EPOCH) << 22) | (worker_id << 12) | seq
-```
-
-#### Q41. Concevez un flux de paiement qui ne doit jamais débiter deux fois. Comment gérer les timeouts ? {#design-payment-flow-never-charge}
-Combinez trois idées : des **clés d'idempotence** (le client en génère une par tentative de paiement ; le serveur stocke
-clé → résultat sous contrainte d'unicité — mécanique en Q28), une **machine à états** (`CREATED → AUTHORIZED → CAPTURED / FAILED`,
-transitions seulement vers l'avant, persistées avant et après chaque appel externe) et une **réconciliation** (un job
-compare votre grand livre au rapport de règlement du prestataire). Sur un timeout du prestataire vous ne **connaissez
-pas** le résultat : ne supposez jamais l'échec ; interrogez le prestataire par votre clé d'idempotence, ou rejouez la même
-clé, jusqu'à connaître l'état réel.
+**Conception :**
 
 ```mermaid
-sequenceDiagram
-  Client->>API: POST /pay (Idempotency-Key: k1)
-  API->>DB: insert payment(k1, CREATED)
-  API->>PSP: authorize(k1)
-  PSP--xAPI: timeout
-  API->>PSP: GET status(k1)
-  PSP-->>API: AUTHORIZED
-  API->>DB: update payment(k1, AUTHORIZED)
-  API-->>Client: 200
+flowchart LR
+  F[[Frontière d'URL : une file par site]] --> W[Workers de téléchargement] --> P[Analyseur]
+  W --> DNS[Cache DNS]
+  P --> S3[(Stockage des pages)]
+  P --> D{URL vue ? contenu vu ?}
+  D -->|nouveau| F
 ```
 
-**Compromis :** les lignes d'un grand livre en partie double sont append-only (corriger les erreurs par des écritures
-compensatoires, jamais par `UPDATE`) ; l'argent est un entier en unités mineures, jamais un float.
+- **Frontière :** la file des URL à visiter, avec priorités et **une file par hôte**, pour qu'un seul worker à la fois visite un site, avec un délai.
+- **Politesse :** respecter `robots.txt` (les règles du site pour les robots).
+- **Doublons :** un filtre de Bloom pour les URL déjà vues ; un haché du contenu pour les pages identiques.
+- **Pièges :** calendriers infinis et liens générés : limiter la profondeur et la longueur des URL, plafonner les pages par site.
+- **Pannes :** timeouts, retries avec backoff, sauvegarder la frontière sur disque pour reprendre après redémarrage.
+- **Échelle :** partager la frontière par haché de l'hôte, pour que la politesse reste locale à un groupe de workers.
 
-*Voir aussi :* [Messaging Q29](messaging-rabbitmq-kafka.md#design-exactly-once-processing-payment) pour le côté consommateur de la même garantie.
-
-#### Q42. Concevez le feed d'Instagram à haut niveau, puis approfondissez un composant. {#design-instagram-feed-high-level}
-**Réponse :** Fonctionnel : publier une photo, suivre des utilisateurs, voir un fil, aimer/commenter. Non fonctionnel : forte lecture, fil rapide, cohérence à terme acceptable pour les compteurs de likes et de petits retards du fil.
-
-HLD : un service de posts (métadonnées en base, image en stockage objet servie via CDN), un service de graphe social pour les follows et un générateur de fil — le point d'approfondissement.
-
-On utilise le fan-out push/pull/hybride de la Q14 (push pour les utilisateurs normaux, pull pour les célébrités, fusion à la lecture) ; la suite approfondit le *store* du fil.
-
-**Exemple (dimensionner le store du fil) :**
-
-```text
-Feed = Redis list per user, post ids only, capped at 800 (8 B each ~ 6.4 KB)
-500M users x 6.4 KB ~ 3.2 TB  -> shard by user_id over ~50 nodes of 64 GB
-Normal post (500 followers): 500 LPUSH+LTRIM, done async by workers off a queue
-Celebrity (> 1M followers): flagged, skipped by the fan-out, merged at read time
-```
-
-**Pourquoi c'est un piège :** les candidats présentent souvent le fan-out on write comme simplement « l'option rapide » sans
-nommer le mode de défaillance du compte célébrité — une conception qui ne traite pas à part les comptes à nombreux abonnés
-s'effondrera visiblement (ou accumulera silencieusement une énorme amplification d'écriture) dès qu'un
-vrai compte célébrité sera modélisé dans le même système.
-
-#### Q43. Concevez un rate limiter comme composant de système distribué. Quelles sont les considérations d'échelle ? {#design-rate-limiter-distributed-system}
-**Réponse :** Choisir d'abord l'algorithme (le token bucket est le défaut habituel ; comparaison en Q15), puis la question plus difficile : où vit l'état quand le limiteur doit être correct sur de nombreuses instances du service protégé ?
-
-Un compteur en mémoire par instance est simple mais faux à l'échelle — N instances autorisent collectivement N fois la limite. Le correctif standard est un store de compteurs partagé (Redis, opérations atomiques) que chaque instance consulte.
-
-Ce store devient une dépendance du chemin critique (fail open vs fail closed quand il est brièvement indisponible est une vraie décision) et ajoute un aller-retour réseau par vérification, qui doit rester assez rapide pour ne pas devenir le goulot qu'il est censé protéger.
+**Compromis :** fraîcheur contre couverture : revisiter souvent les pages d'actualité, rarement les pages statiques.
 
 **Exemple :**
 
 ```text
-Per-instance counter (wrong at scale):
-  instance-1: allows 100/min   instance-2: allows 100/min   instance-3: allows 100/min
-  -> a client behind a load balancer effectively gets ~300/min, not the intended 100/min
-
-Shared Redis counter (correct):
-  INCR rate:user123:2026-09-16T10:05      # atomic; EXPIRE ... 60 only when the result is 1
-  every instance checks the SAME counter -> the limit is 100/min, cluster-wide
-
-Scale: 1M checks/s vs ~100k ops/s per Redis node -> shard counters by key over 10+ nodes,
-       or let each instance lease a batch of tokens (e.g. 50) and sync every 100 ms
+frontière[shop.example.com] = [/products/1, /products/2]   prochain téléchargement autorisé à 12:00:02
+frontière[news.example.org] = [/today]                     prochain téléchargement autorisé maintenant
 ```
 
-**Pourquoi c'est un piège :** l'algorithme (token bucket vs sliding window) est la partie que les candidats
-sur-préparent — le vrai bug qui casse à l'échelle est presque toujours l'erreur d'état par instance,
-que le seul choix de l'algorithme ne corrige pas.
+#### Q83. 🔴 Concevez un système de notifications (email, SMS, push) qui sert de nombreuses équipes produit. Puis approfondissez les garanties de livraison. {#design-notification-system-email-sms}
 
-#### Q44. Concevez un système de notifications (email, SMS, push) qui sert de nombreuses équipes produit. Puis approfondissez les garanties de livraison. {#design-notification-system-email-sms}
-Clarifier d'abord (Q1) : canaux, volume (disons 50 M de notifications/jour avec des pics ×10 lors des campagnes marketing), classes de latence (un OTP doit arriver en quelques secondes, une
-newsletter peut prendre des heures), préférences utilisateur et opt-outs, et si l'ordre ou la livraison exactly-once compte. **Architecture :** les producteurs (autres services) appellent une
-API de notification ou publient un événement ; le service valide, applique les préférences utilisateur, les plages de silence et les règles réglementaires (désinscription, consentement), rend un template avec
-localisation, et place un message dans une **file par canal et par priorité** (des files séparées pour qu'une rafale marketing en masse ne puisse pas retarder les OTP — un bulkhead, Q29). Les **workers de canal** consomment et
-appellent les fournisseurs (SES/SendGrid, Twilio, APNs/FCM), avec **abstraction de fournisseur et failover** vers un second prestataire, des limites de débit et un backoff par fournisseur. Persister un enregistrement de notification avec une
-machine à états (`QUEUED → SENT → DELIVERED / FAILED`), et ingérer les webhooks des fournisseurs pour les événements de livraison, de bounce et de plainte, qui alimentent une liste de suppression. **Garanties de
-livraison :** de bout en bout, c'est du **at-least-once** : la file redélivre en cas de défaillance d'un worker et un appel fournisseur peut réussir alors que la réponse est perdue, donc des
-doublons sont possibles ; les réduire avec une **idempotency key** par notification logique (table de dédoublonnage avec contrainte d'unicité avant l'envoi, Q28), utiliser l'
-idempotence supportée par le fournisseur lorsqu'elle existe, et accepter qu'un doublon rare vaut mieux qu'un OTP perdu — pour les messages critiques préférer les doublons à la perte, pour le marketing préférer l'inverse. Échecs : retry avec backoff
-exponentiel et jitter jusqu'à une limite, puis une dead-letter queue avec alertes ; les mauvaises adresses et les hard bounces arrêtent les retries. **Échelle et abus :** shard/partitionner par utilisateur ou
-tenant, appliquer des limites de débit par utilisateur et par tenant (Q43) pour qu'un bug dans un producteur ne puisse pas spammer tous les clients, et protéger la réputation du fournisseur (warm-up, throttling, suivi des plaintes).
-Observabilité : lag et âge des files par priorité, latence d'envoi/de livraison, taux de bounce et de plainte. Les compromis ouverts à discuter : le choix du broker (SQS/Kafka/RabbitMQ), l'envoi synchrone
-pour les OTP versus tout via les files, le regroupement par utilisateur (digest) pour éviter la fatigue de notifications, et construire ou acheter.
+**Réponse :**
+
+**À clarifier d'abord :** canaux, volume (disons 50 M par jour avec des pics à 10×), vitesse d'arrivée selon le type (un code de connexion en secondes, une newsletter en heures), désabonnements, ordre et doublons.
+
+**Flux :**
+
+```mermaid
+flowchart LR
+  P[Services produit] --> API[API de notification] --> Q1[[File : e-mail]] --> W1[Workers] --> SES[Fournisseur e-mail]
+  API --> Q2[[File : SMS, priorité haute]] --> W2[Workers] --> TW[Fournisseur SMS]
+  API --> Q3[[File : push]] --> W3[Workers] --> FCM[APNs / FCM]
+```
+
+- L'API valide, applique les préférences, les heures calmes et le consentement, et génère le contenu depuis le gabarit.
+- **Une file par canal et par priorité**, pour qu'une campagne marketing ne retarde pas les codes de connexion.
+- Les workers appellent les fournisseurs, avec un second en secours, des limites de débit et du backoff.
+- Chaque notification a un état (`QUEUED → SENT → DELIVERED / FAILED`) ; les webhooks des fournisseurs signalent livraisons, rebonds et plaintes, qui alimentent une liste de suppression.
+
+**Garanties de livraison :**
+
+- Au moins une fois, donc des doublons sont possibles : une **clé d'idempotence** par notification avec contrainte d'unicité.
+- Pour un code de connexion, un doublon vaut mieux qu'une perte ; pour le marketing, l'inverse.
+- Retry avec backoff et jitter, puis dead-letter queue avec alertes. Arrêter sur les adresses invalides.
+
+**Échelle et exploitation :** limites par utilisateur et par locataire (un producteur bogué ne doit pas spammer tout le monde), protéger la réputation d'envoi, surveiller l'âge des files, la latence de livraison et le taux de rebond.
+
+**Compromis :** quel broker, envoi synchrone des codes ou tout en file, regrouper en résumés, construire ou acheter.
+
+**Aussi :** les gabarits sont localisés, les règles légales (désabonnement, consentement) s'appliquent, et un nouveau domaine d'envoi monte en charge progressivement.
 
 **Exemple (envoi idempotent) :**
 
 ```sql
 INSERT INTO notifications (id, dedupe_key, channel, status)
 VALUES (gen_random_uuid(), 'order-4471:shipped:sms', 'sms', 'QUEUED')
-ON CONFLICT (dedupe_key) DO NOTHING;   -- contrainte d'unicité = point de déduplication (Q28)
+ON CONFLICT (dedupe_key) DO NOTHING;   -- contrainte d'unicité = point de déduplication (Q57)
 -- 0 rows inserted -> already handled, the worker acks and skips the provider call
 ```
 
-#### Q45. Concevez un système de réservation de billets ou de places (concerts, vols) où deux personnes ne doivent jamais obtenir la même place. {#design-ticket-seat-booking-system}
-**Exigences :** parcourir les événements et plans de salle, bloquer des places quelques minutes pendant le paiement,
-payer, confirmer ; pics énormes à l'ouverture des ventes populaires. Non fonctionnel : **aucune double réservation**
-(cohérence forte par place), lecture rapide du plan de salle, équité pendant les pics.
+#### Q84. 🔴 Concevez un ordonnanceur de jobs distribué (cron à grande échelle) : exécuter de façon fiable des millions de jobs planifiés et différés. {#design-distributed-job-scheduler-cron}
 
-**Estimation :** une grosse mise en vente : 1 M d'utilisateurs arrivant en quelques minutes pour 50 k places ; les
-lectures (plans de salle) écrasent les écritures ; les écritures se concentrent sur très peu de lignes (le même
-événement).
-
-**Conception :**
-
-```mermaid
-flowchart LR
-  U[Utilisateur] --> Q[Salle d'attente virtuelle] --> API[API de réservation]
-  API --> R[(Redis : cache du plan de salle)]
-  API --> DB[(Postgres : places, blocages, réservations)]
-  API --> PAY[Prestataire de paiement]
-  JOB[Job d'expiration des blocages] --> DB
-```
-
-- **Bloquer une place :** une mise à jour conditionnelle fait foi :
-  `UPDATE seat SET status='HELD', hold_id=?, held_until=now()+'10 min' WHERE id=? AND status='AVAILABLE'` ; 1 ligne
-  modifiée signifie que vous l'avez, 0 que quelqu'un d'autre l'a eue. Pas besoin de verrou distribué : la ligne en base
-  est le verrou, avec une contrainte unique sur `(event_id, seat_id)` dans les réservations comme seconde garde.
-- **Expiration :** les blocages expirent ; un job (ou une vérification à la lecture) libère les blocages expirés. La
-  confirmation du paiement vérifie que le blocage est toujours valide et appartient à cet utilisateur, dans la même
-  transaction que la création de la réservation.
-- **Paiement :** une clé d'idempotence par blocage (voir Q41) ; si le paiement réussit après l'expiration du blocage,
-  remboursez ou revérifiez la disponibilité ; ne réservez jamais en silence.
-- **Pics :** une **salle d'attente** admet les utilisateurs à un rythme contrôlé ; les plans de salle sont servis
-  depuis le cache avec des TTL courts, et la disponibilité n'est revérifiée qu'au moment du blocage.
-- **Placement libre** (sans numéro de place) : un compteur de stock,
-  `UPDATE ... SET remaining = remaining - n WHERE remaining >= n`.
-
-**Compromis à mentionner :** un événement très demandé, ce sont des lignes chaudes ; partitionnez par événement et
-gardez des transactions minuscules. Un plan de salle en cache peut être légèrement périmé, ce qui est acceptable car le
-chemin d'écriture fait foi. Les bots et revendeurs exigent des limites de débit, des jetons de file d'attente et des
-plafonds par compte.
-
-#### Q46. Concevez un système de prise de rendez-vous médicaux (type plateforme de santé), avec prévention des doubles réservations, annulations et pics de charge. {#design-doctor-appointment-booking-system}
-**Exigences :**
-- Fonctionnelles : les praticiens publient leurs disponibilités ; les patients cherchent par spécialité, lieu et date,
-  réservent, annulent et déplacent ; des rappels sont envoyés. Hors périmètre : paiement, téléconsultation.
-- Non fonctionnelles : **jamais de double réservation** (invariant strict), la recherche peut être légèrement périmée,
-  forte disponibilité (les patients se soignent), confidentialité (données liées à la santé : RGPD, piste d'audit), pics le
-  lundi matin et après un événement médiatique.
-
-**Estimation :** 100 k praticiens, 40 M de patients, 3 M de réservations/jour. Environ 35/s en moyenne avec des pics à x20,
-soit ~700/s. La recherche est dominée par la lecture, environ 100 lectures par réservation, soit ~3,5 k/s en moyenne et des
-dizaines de milliers en pointe : elle doit être servie par une couche de recherche/cache, pas par la table des réservations.
-
-**Conception :**
-
-```mermaid
-flowchart LR
-  P[Appli patient] --> GW[Passerelle API + auth]
-  GW --> S[Service de recherche]
-  GW --> B[Service de réservation]
-  S --> ES[(Index de recherche<br/>projection des disponibilités)]
-  B --> DB[(PostgreSQL<br/>créneaux + rendez-vous)]
-  B --> OB[(Outbox)]
-  OB --> K[[Kafka]]
-  K --> N[Service de notification]
-  K --> S
-  K --> AU[Journal d'audit]
-```
-
-- **Modèle** : `practitioner`, `patient`, `slot(id, practitioner_id, start, end, status)` ou un modèle *règles + exceptions*
-  (planning hebdomadaire plus absences) qui génère les créneaux ; `appointment(id, slot_id, patient_id, status, version)`.
-  Heures en UTC avec le fuseau du praticien, et gestion de l'heure d'été.
-- **Empêcher la double réservation dans la base** (source de vérité) : contrainte d'unicité / d'exclusion sur
-  `(practitioner_id, plage horaire) WHERE status = 'CONFIRMED'`, ou
-  `UPDATE slot SET status='BOOKED' WHERE id=? AND status='FREE'` en vérifiant le nombre de lignes, puis `409` pour le perdant
-  (voir [Persistence Q28](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)). Rendez `POST /appointments` idempotent avec un
-  `Idempotency-Key` pour que les nouvelles tentatives ne créent pas une seconde réservation.
-- **Réservation temporaire** (confort UX) : quand le patient ouvre l'écran de confirmation, posez une retenue avec TTL (clé
-  Redis `SET NX PX 300000` ou statut de créneau `HELD` avec expiration) pour que le créneau ne disparaisse pas pendant la
-  saisie ; la retenue est un confort, la contrainte de base reste le garde-fou.
-- **Annulation / déplacement** : annuler = changement de statut + libération du créneau dans la même transaction ; déplacer =
-  réserver le nouveau créneau et annuler l'ancien de façon atomique (une transaction, nouveau créneau d'abord, pour que le
-  patient ne se retrouve jamais sans rien) ; l'annulation émet un événement qui re-propose le créneau (liste d'attente).
-- **Recherche** : un modèle de lecture (Elasticsearch/OpenSearch ou tables dénormalisées) alimenté depuis Kafka par le
-  **pattern outbox** (voir [System Design Q16](system-design.md#update-database-publish-event-losing)). Il est *éventuellement cohérent* : un créneau « disponible »
-  périmé est revérifié à la réservation et l'utilisateur reçoit un « vient d'être pris, voici des alternatives ».
-- **À mettre en cache** : profils de praticiens, résultats de recherche quelques secondes, listes de créneaux à TTL court ;
-  **jamais** la décision de réservation.
-- **Pics de charge** : pods de réservation sans état derrière un autoscaler ; partitionner par praticien (les praticiens très
-  demandés sont le point de contention, pas le volume total) ; mettre les notifications en file, jamais dans la transaction
-  de réservation ; limiter le débit par utilisateur et ajouter une salle d'attente virtuelle pour les pics extrêmes ;
-  protéger la BD par un pool de connexions borné et du délestage (voir [System Design Q29](system-design.md#backpressure-load-shedding-keep-overloaded)).
-- **Confidentialité** : chiffrement en transit et au repos, minimiser ce que la recherche indexe (pas de diagnostic), accès
-  par rôle, audit de chaque lecture/écriture de données patient (voir [Security Q19](security.md#design-protection-sensitive-healthcare-data)).
-
-**Compromis à mentionner :** cohérence forte pour la réservation vs éventuelle pour la recherche ; TTL de retenue vs
-simplicité ; une base par région (résidence des données) vs recherche globale ; complexité de l'outbox vs événements perdus ;
-verrou pessimiste vs contrainte (choisir la contrainte).
-
-#### Q47. Concevez un ordonnanceur de jobs distribué (cron à grande échelle) : exécuter de façon fiable des millions de jobs planifiés et différés. {#design-distributed-job-scheduler-cron}
 **Exigences :** planifier des jobs ponctuels (« envoyer un rappel à 09:00 ») et récurrents (expressions cron), retries
 avec backoff, exécution at-least-once, visibilité (statut, historique) et annulation. Non fonctionnel : survivre aux
 pannes de nœuds, s'exécuter à l'heure (à quelques secondes près), monter en charge horizontalement.
@@ -1651,13 +2259,340 @@ flowchart LR
 simple mais ajoute de la latence (une timing wheel ou une file différée est plus précise) ; les fuseaux horaires et
 changements d'heure des jobs récurrents doivent être gérés explicitement.
 
-#### Q48. Comment extrayez-vous un service d'un monolithe sans perturber les utilisateurs ? Traitez frontières, étapes de migration et propriété des données. {#extract-service-monolith-disrupting-users}
+#### Q85. 🟡 Fan-out à l'écriture ou à la lecture pour un fil d'actualité — et que casse l'échelle « célébrité » ? {#fan-out-write-fan-out}
+
+**Réponse :**
+
+Un fil montre les publications des comptes suivis. Deux façons de le construire :
+
+| | Fan-out à l'écriture (push) | Fan-out à la lecture (pull) |
+|---|---|---|
+| À la publication | Copier dans le fil de chaque abonné | Stocker une fois |
+| À l'ouverture du fil | Une lecture rapide | Rassembler et fusionner les posts de tous les comptes suivis |
+| Problème | Un compte à 50 M d'abonnés = 50 M d'écritures | Lectures lentes et chères |
+
+Les vrais systèmes sont **hybrides** : push pour les comptes normaux, pull pour les célébrités, fusion à la lecture.
+
+**Exemple :**
+
+```text
+read(timeline):
+  ids = redis.lrange("tl:" + user, 0, 100)            # posts poussés
+  ids += recent_posts(celebrities_followed(user))      # tirés à la lecture
+  return hydrate(sort_by_rank(ids))[:20]
+```
+
+**Pourquoi c'est un piège :** « Push, car les lectures dominent » oublie les célébrités et les inactifs : on construit des fils que personne ne lit.
+
+#### Q86. 🔴 Concevez le feed d'Instagram à haut niveau, puis approfondissez un composant. {#design-instagram-feed-high-level}
+
+**Réponse :**
+
+**Exigences :** publier une photo, suivre, voir un fil, liker et commenter. Beaucoup de lectures, fil rapide ; de petits retards sont acceptables.
+
+**Conception de haut niveau :**
+
+```mermaid
+flowchart LR
+  U[Utilisateur] --> PS[Service de publication] --> DB[(Métadonnées des posts)]
+  PS --> S3[(Images)] --> CDN --> U
+  U --> FS[Service d'abonnement] --> G[(Qui suit qui)]
+  PS --> Q[[File]] --> FG[Workers de fil] --> R[(Fils dans Redis)]
+  U --> FEED[API du fil] --> R
+```
+
+**Approfondissement :** le stockage des fils, avec le fan-out hybride de [Q85](#fan-out-write-fan-out).
+
+**Exemple (dimensionner le store du fil) :**
+
+```text
+Feed = Redis list per user, post ids only, capped at 800 (8 B each ~ 6.4 KB)
+500M users x 6.4 KB ~ 3.2 TB  -> shard by user_id over ~50 nodes of 64 GB
+Normal post (500 followers): 500 LPUSH+LTRIM, done async by workers off a queue
+Celebrity (> 1M followers): flagged, skipped by the fan-out, merged at read time
+```
+
+**Pourquoi c'est un piège :** Présenter le push comme simplement « l'option rapide » sans nommer le cas des célébrités : le premier compte à des millions d'abonnés surcharge les workers.
+
+#### Q87. 🔴 Concevez un système de chat type WhatsApp ou Slack (1:1 et groupes, accusés de réception, utilisateurs hors ligne). {#design-chat-system-like-whatsapp}
+
+**Exigences :** envoi/réception en temps réel, historique, groupes, envoyé/délivré/lu, push vers les appareils hors
+ligne. Non fonctionnel : faible latence, ordre par conversation, aucune perte de message.
+
+**Conception :**
+
+```mermaid
+flowchart LR
+  A[Client A] <-->|WebSocket| G1[Gateway chat 1]
+  B[Client B] <-->|WebSocket| G2[Gateway chat 2]
+  G1 --> MS[Service de messages]
+  MS --> DB[(Messages : Cassandra, partition = conversation)]
+  MS --> BUS[[Pub/Sub par gateway]]
+  BUS --> G2
+  MS --> PN[Notifications push] -.hors ligne.-> B
+  G1 & G2 --> PR[(Présence / table de sessions dans Redis)]
+```
+
+- **Connexions :** WebSockets longue durée sur des gateways quasi stateless ; une table Redis `user → gateway` indique au
+  service de messages où livrer. Une gateway gère ~100k connexions, donc 50 M d'utilisateurs simultanés ≈ 500+ gateways.
+- **Flux :** persister d'abord, puis router : écrire dans le store → publier vers la gateway du destinataire → ack à
+  l'émetteur (`sent`) → ack du destinataire (`delivered`) → accusé de lecture. Les utilisateurs hors ligne reçoivent un
+  push et récupèrent depuis le store à la reconnexion via `since=last_seen_id`.
+- **Ordre et ids :** un numéro de séquence monotone par conversation (écrivain unique par partition de conversation) —
+  pas l'heure murale. Les clients dédoublonnent par id de message car les retries sont at-least-once.
+- **Groupes :** les petits groupes font un fan-out à l'écriture par membre ; les très gros canaux stockent une fois et
+  laissent les membres lire.
+- **Stockage :** lourd en écriture, append-only, accès par conversation + plage de temps → store wide-column partitionné
+  par `conversation_id`, clusterisé par id de message.
+
+**Compromis :** le chiffrement de bout en bout déplace la gestion des clés vers les clients et casse la recherche côté
+serveur ; les mises à jour de présence sont bavardes — limitez et groupez-les.
+
+#### Q88. 🔴 Concevez un service de stockage et de synchronisation de fichiers (Dropbox / Google Drive). {#design-file-storage-sync-service}
+
+**Idée centrale :** séparer les **métadonnées** (petites, transactionnelles, SQL) des **blocs** (gros, immuables, stockage objet).
+
+```mermaid
+flowchart LR
+  CL[Client + watcher local] -->|upload des blocs| BS[Service de blocs] --> S3[(Stockage objet)]
+  CL -->|commit de version| MD[Service de métadonnées] --> DB[(SQL : fichiers, versions, listes de blocs)]
+  MD --> N[[File de notifications]] --> CL2[Autres appareils]
+```
+
+- **Découpage :** découper les fichiers en blocs d'environ 4 Mo, hasher chacun (SHA-256). N'uploader que les blocs que le
+  serveur n'a pas — d'où **sync delta**, **déduplication** entre versions et utilisateurs, et uploads reprenables.
+- **Commit :** une version de fichier est une liste de hashes de blocs ; le commit de métadonnées est atomique et utilise
+  un contrôle de version (concurrence optimiste) — en cas de conflit, garder les deux et créer une « copie en conflit ».
+- **Sync :** les appareils gardent un canal long-poll/WebSocket vers le service de notifications, puis tirent les
+  changements depuis leur dernier curseur.
+- **Durabilité :** stockage objet avec réplication inter-AZ ou erasure coding ; ramasser les blocs non référencés avec un
+  délai, car un bloc peut redevenir référencé par un upload concurrent.
+
+**Compromis :** la déduplication entre utilisateurs révèle « ce fichier existe-t-il » sauf si limitée à un tenant ; des
+blocs plus gros donnent moins de requêtes mais une moins bonne efficacité du delta.
+
+#### Q89. 🔴 Concevez un service de streaming vidéo (YouTube / Netflix) : upload, traitement et lecture. {#design-video-streaming-youtube-netflix}
+
+```mermaid
+flowchart LR
+  U[Uploader] -->|upload reprenable| RAW[(Bucket brut)]
+  RAW --> Q[[File de jobs]] --> T[Workers de transcodage : 240p...4K, HLS/DASH]
+  T --> OUT[(Bucket de segments)] --> CDN
+  CDN --> P[Player]
+  P --> MAN[Manifeste / API de métadonnées] --> DB[(BD de métadonnées)]
+```
+
+- **Chemin d'upload (écriture, rare) :** direct vers le stockage objet via URLs pré-signées pour que les serveurs d'appli
+  ne fassent jamais transiter des gigaoctets ; une file déclenche le transcodage en plusieurs résolutions/débits,
+  découpées en **segments** de 2–10 s (HLS/DASH) pour paralléliser le travail entre workers.
+- **Chemin de lecture (énorme) :** le player récupère un manifeste puis les segments depuis le CDN, et **adapte le
+  débit** à la bande passante mesurée. Plus de 95 % des octets sont servis par l'edge : le CDN est le vrai levier
+  d'échelle.
+- **Chiffres :** 1 heure de 1080p ≈ 3–5 Go ; 1 M de spectateurs simultanés × 5 Mbit/s = 5 Tbit/s — aucune origine ne peut
+  servir cela, d'où CDN plus caches dans les FAI (Netflix Open Connect). Le contenu populaire est pré-positionné en heures
+  creuses ; la longue traîne est tirée à la demande.
+- Les **métadonnées** (titre, vues, commentaires) sont une BD shardée classique + cache ; les compteurs de vues utilisent
+  des compteurs approximatifs (incréments groupés via une file).
+
+**Compromis :** plus de rendus coûtent du stockage et du temps de transcodage (encoder plus agressivement les titres
+populaires, paresseusement les rares) ; le DRM et les URLs signées compliquent le chemin CDN.
+
+#### Q90. 🔴 Concevez un classement (leaderboard) ou un « top K ». {#design-leaderboard-top-k}
+
+**Exigences :** un score par joueur ou produit ; afficher le top 10 et « mon rang » ; mises à jour visibles en quelques secondes.
+
+**Estimation :** 10 M de joueurs, 5 k mises à jour/s. Quelques centaines d'octets par entrée : quelques Go, cela tient en mémoire.
+
+**Conception :** un **sorted set** Redis garde les membres triés par score ; mettre à jour et lire un rang coûtent O(log N).
+
+```mermaid
+flowchart LR
+  G[Serveur de jeu] --> K[[File d'événements]] --> C[Consommateur] --> Z[(Sorted set Redis)]
+  C --> DB[(Base : source de vérité)]
+  API[API du classement] --> Z
+```
+
+**Exemple :**
+
+```text
+ZINCRBY board:2026-12 50 player:42     # ajouter 50 points
+ZREVRANGE board:2026-12 0 9 WITHSCORES # top 10
+ZREVRANK board:2026-12 player:42       # mon rang (0 = premier)
+```
+
+- **Périodes :** une clé par semaine ou par mois, avec un TTL.
+- **Très grande échelle :** répartir les joueurs sur plusieurs ensembles, prendre le top 10 de chacun et fusionner ; un rang global exact demande alors d'additionner des comptes entre shards, ou une approximation.
+- **Top K sur un flux** (produits les plus vendus de la dernière heure) : compter par fenêtre de temps avec un processeur de flux, ou un count-min sketch plus un petit tas des meilleurs.
+- **Égalités et triche :** départager par date ; n'accepter les scores que de vos serveurs.
+
+**Compromis :** exact et coûteux, ou approché et peu cher. Redis est une copie rapide ; reconstruisez-le depuis la base ou le journal d'événements.
+
+#### Q91. 🔴 Concevez l'agrégation de clics publicitaires (ou de métriques). {#design-ad-click-aggregation}
+
+**Exigences :** compter les clics par publicité et par minute, interroger par période, résultats en moins d'une minute, les comptes servant à la facturation doivent être justes.
+
+**Estimation :** 1 milliard de clics/jour ≈ 12 k/s en moyenne, ~50 k/s en pointe ; 200 octets chacun ≈ 200 Go/jour.
+
+**Conception :**
+
+```mermaid
+flowchart LR
+  B[Navigateur] --> C[Collecteur] --> K[[Kafka, partitionné par id de pub]]
+  K --> S[Processeur de flux : fenêtres d'1 minute] --> A[(Base des agrégats)] --> D[Tableau de bord]
+  K --> R[(Événements bruts en stockage objet)]
+  R --> BJ[Batch de nuit : recalcul et rapprochement] --> A
+```
+
+- **Collecter vite :** le collecteur ne fait que valider et ajouter à Kafka.
+- **Agréger :** grouper par (pub, minute) ; écrire une ligne par groupe, pas une par clic.
+- **Événements en retard :** utiliser l'heure du clic, attendre un peu (**watermark**), puis corriger.
+- **Doublons :** chaque clic a un identifiant ; dédupliquer, et écrire les agrégats en « remplacer », pas « ajouter », pour qu'un rejeu soit sans risque.
+- **Pub très populaire :** découper sa clé (`ad42#1`, `ad42#2`) et additionner ensuite.
+- **Garder les événements bruts :** le batch de nuit corrige les erreurs du flux et permet de nouvelles questions plus tard.
+- **Stockage :** base de séries temporelles ou en colonnes ; agréger les minutes en heures et en jours.
+
+**Compromis :** frais mais approché (flux) contre tardif mais exact (batch). Faire les deux coûte deux chemins de code.
+
+**Exemple :**
+
+```text
+clic(id=c1, ad=42, at=12:00:59) -> fenêtre (42, 12:00) -> compteur 1 204
+le même clic livré à nouveau    -> id c1 déjà vu       -> ignoré
+```
+
+#### Q92. 🔴 Concevez un flux de paiement qui ne doit jamais débiter deux fois. Comment gérer les timeouts ? {#design-payment-flow-never-charge}
+
+Combinez trois idées : des **clés d'idempotence** (le client en génère une par tentative de paiement ; le serveur stocke
+clé → résultat sous contrainte d'unicité — mécanique en Q57), une **machine à états** (`CREATED → AUTHORIZED → CAPTURED / FAILED`,
+transitions seulement vers l'avant, persistées avant et après chaque appel externe) et une **réconciliation** (un job
+compare votre grand livre au rapport de règlement du prestataire). Sur un timeout du prestataire vous ne **connaissez
+pas** le résultat : ne supposez jamais l'échec ; interrogez le prestataire par votre clé d'idempotence, ou rejouez la même
+clé, jusqu'à connaître l'état réel.
+
+```mermaid
+sequenceDiagram
+  Client->>API: POST /pay (Idempotency-Key: k1)
+  API->>DB: insert payment(k1, CREATED)
+  API->>PSP: authorize(k1)
+  PSP--xAPI: timeout
+  API->>PSP: GET status(k1)
+  PSP-->>API: AUTHORIZED
+  API->>DB: update payment(k1, AUTHORIZED)
+  API-->>Client: 200
+```
+
+**Compromis :** les lignes d'un grand livre en partie double sont append-only (corriger les erreurs par des écritures
+compensatoires, jamais par `UPDATE`) ; l'argent est un entier en unités mineures, jamais un float.
+
+*Voir aussi :* [Messaging Q29](messaging-rabbitmq-kafka.md#design-exactly-once-processing-payment) pour le côté consommateur de la même garantie.
+
+#### Q93. 🔴 Concevez un système de réservation de billets ou de places (concerts, vols) où deux personnes ne doivent jamais obtenir la même place. {#design-ticket-seat-booking-system}
+
+**Exigences :** parcourir les événements et plans de salle, bloquer des places quelques minutes pendant le paiement,
+payer, confirmer ; pics énormes à l'ouverture des ventes populaires. Non fonctionnel : **aucune double réservation**
+(cohérence forte par place), lecture rapide du plan de salle, équité pendant les pics.
+
+**Estimation :** une grosse mise en vente : 1 M d'utilisateurs arrivant en quelques minutes pour 50 k places ; les
+lectures (plans de salle) écrasent les écritures ; les écritures se concentrent sur très peu de lignes (le même
+événement).
+
+**Conception :**
+
+```mermaid
+flowchart LR
+  U[Utilisateur] --> Q[Salle d'attente virtuelle] --> API[API de réservation]
+  API --> R[(Redis : cache du plan de salle)]
+  API --> DB[(Postgres : places, blocages, réservations)]
+  API --> PAY[Prestataire de paiement]
+  JOB[Job d'expiration des blocages] --> DB
+```
+
+- **Bloquer une place :** une mise à jour conditionnelle fait foi :
+  `UPDATE seat SET status='HELD', hold_id=?, held_until=now()+'10 min' WHERE id=? AND status='AVAILABLE'` ; 1 ligne
+  modifiée signifie que vous l'avez, 0 que quelqu'un d'autre l'a eue. Pas besoin de verrou distribué : la ligne en base
+  est le verrou, avec une contrainte unique sur `(event_id, seat_id)` dans les réservations comme seconde garde.
+- **Expiration :** les blocages expirent ; un job (ou une vérification à la lecture) libère les blocages expirés. La
+  confirmation du paiement vérifie que le blocage est toujours valide et appartient à cet utilisateur, dans la même
+  transaction que la création de la réservation.
+- **Paiement :** une clé d'idempotence par blocage (voir Q92) ; si le paiement réussit après l'expiration du blocage,
+  remboursez ou revérifiez la disponibilité ; ne réservez jamais en silence.
+- **Pics :** une **salle d'attente** admet les utilisateurs à un rythme contrôlé ; les plans de salle sont servis
+  depuis le cache avec des TTL courts, et la disponibilité n'est revérifiée qu'au moment du blocage.
+- **Placement libre** (sans numéro de place) : un compteur de stock,
+  `UPDATE ... SET remaining = remaining - n WHERE remaining >= n`.
+
+**Compromis à mentionner :** un événement très demandé, ce sont des lignes chaudes ; partitionnez par événement et
+gardez des transactions minuscules. Un plan de salle en cache peut être légèrement périmé, ce qui est acceptable car le
+chemin d'écriture fait foi. Les bots et revendeurs exigent des limites de débit, des jetons de file d'attente et des
+plafonds par compte.
+
+#### Q94. 🔴 Concevez un système de prise de rendez-vous médicaux (type plateforme de santé), avec prévention des doubles réservations, annulations et pics de charge. {#design-doctor-appointment-booking-system}
+
+**Exigences :**
+- Fonctionnelles : les praticiens publient leurs disponibilités ; les patients cherchent par spécialité, lieu et date,
+  réservent, annulent et déplacent ; des rappels sont envoyés. Hors périmètre : paiement, téléconsultation.
+- Non fonctionnelles : **jamais de double réservation** (invariant strict), la recherche peut être légèrement périmée,
+  forte disponibilité (les patients se soignent), confidentialité (données liées à la santé : RGPD, piste d'audit), pics le
+  lundi matin et après un événement médiatique.
+
+**Estimation :** 100 k praticiens, 40 M de patients, 3 M de réservations/jour. Environ 35/s en moyenne avec des pics à x20,
+soit ~700/s. La recherche est dominée par la lecture, environ 100 lectures par réservation, soit ~3,5 k/s en moyenne et des
+dizaines de milliers en pointe : elle doit être servie par une couche de recherche/cache, pas par la table des réservations.
+
+**Conception :**
+
+```mermaid
+flowchart LR
+  P[Appli patient] --> GW[Passerelle API + auth]
+  GW --> S[Service de recherche]
+  GW --> B[Service de réservation]
+  S --> ES[(Index de recherche<br/>projection des disponibilités)]
+  B --> DB[(PostgreSQL<br/>créneaux + rendez-vous)]
+  B --> OB[(Outbox)]
+  OB --> K[[Kafka]]
+  K --> N[Service de notification]
+  K --> S
+  K --> AU[Journal d'audit]
+```
+
+- **Modèle** : `practitioner`, `patient`, `slot(id, practitioner_id, start, end, status)` ou un modèle *règles + exceptions*
+  (planning hebdomadaire plus absences) qui génère les créneaux ; `appointment(id, slot_id, patient_id, status, version)`.
+  Heures en UTC avec le fuseau du praticien, et gestion de l'heure d'été.
+- **Empêcher la double réservation dans la base** (source de vérité) : contrainte d'unicité / d'exclusion sur
+  `(practitioner_id, plage horaire) WHERE status = 'CONFIRMED'`, ou
+  `UPDATE slot SET status='BOOKED' WHERE id=? AND status='FREE'` en vérifiant le nombre de lignes, puis `409` pour le perdant
+  (voir [Persistence Q44](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)). Rendez `POST /appointments` idempotent avec un
+  `Idempotency-Key` pour que les nouvelles tentatives ne créent pas une seconde réservation.
+- **Réservation temporaire** (confort UX) : quand le patient ouvre l'écran de confirmation, posez une retenue avec TTL (clé
+  Redis `SET NX PX 300000` ou statut de créneau `HELD` avec expiration) pour que le créneau ne disparaisse pas pendant la
+  saisie ; la retenue est un confort, la contrainte de base reste le garde-fou.
+- **Annulation / déplacement** : annuler = changement de statut + libération du créneau dans la même transaction ; déplacer =
+  réserver le nouveau créneau et annuler l'ancien de façon atomique (une transaction, nouveau créneau d'abord, pour que le
+  patient ne se retrouve jamais sans rien) ; l'annulation émet un événement qui re-propose le créneau (liste d'attente).
+- **Recherche** : un modèle de lecture (Elasticsearch/OpenSearch ou tables dénormalisées) alimenté depuis Kafka par le
+  **pattern outbox** (voir [System Design Q48](system-design.md#update-database-publish-event-losing)). Il est *éventuellement cohérent* : un créneau « disponible »
+  périmé est revérifié à la réservation et l'utilisateur reçoit un « vient d'être pris, voici des alternatives ».
+- **À mettre en cache** : profils de praticiens, résultats de recherche quelques secondes, listes de créneaux à TTL court ;
+  **jamais** la décision de réservation.
+- **Pics de charge** : pods de réservation sans état derrière un autoscaler ; partitionner par praticien (les praticiens très
+  demandés sont le point de contention, pas le volume total) ; mettre les notifications en file, jamais dans la transaction
+  de réservation ; limiter le débit par utilisateur et ajouter une salle d'attente virtuelle pour les pics extrêmes ;
+  protéger la BD par un pool de connexions borné et du délestage (voir [System Design Q59](system-design.md#backpressure-load-shedding-keep-overloaded)).
+- **Confidentialité** : chiffrement en transit et au repos, minimiser ce que la recherche indexe (pas de diagnostic), accès
+  par rôle, audit de chaque lecture/écriture de données patient (voir [Security Q19](security.md#design-protection-sensitive-healthcare-data)).
+
+**Compromis à mentionner :** cohérence forte pour la réservation vs éventuelle pour la recherche ; TTL de retenue vs
+simplicité ; une base par région (résidence des données) vs recherche globale ; complexité de l'outbox vs événements perdus ;
+verrou pessimiste vs contrainte (choisir la contrainte).
+
+#### Q95. 🔴 Comment extrayez-vous un service d'un monolithe sans perturber les utilisateurs ? Traitez frontières, étapes de migration et propriété des données. {#extract-service-monolith-disrupting-users}
+
 **Exigences :** un monolithe de réservation partage une seule base ; le module de notification (ou de facturation) change
 chaque semaine, monte en charge différemment et bloque les livraisons. Objectif : l'extraire sans interruption et sans
 réécriture « big bang ».
 
 **Conception :**
-- **Se demander d'abord s'il faut extraire** (voir [System Design Q32](system-design.md#monolith-better-choice-microservices-real)) : on extrait quand un module a une
+- **Se demander d'abord s'il faut extraire** (voir [System Design Q66](system-design.md#monolith-better-choice-microservices-real)) : on extrait quand un module a une
   frontière métier claire, un rythme de livraison ou un profil de charge indépendants, ou une équipe qui le possède de bout en
   bout ; on n'extrait **pas** pour « faire moderne ». Un *monolithe modulaire* (frontières de modules imposées, aucun accès
   inter-modules aux tables) suffit souvent.
@@ -1673,46 +2608,23 @@ réécriture « big bang ».
 - **Propriété des données** : le nouveau service **possède ses données** ; aucun autre service ne lit ses tables. Migrer par
   phases : répliquer (CDC avec Debezium ou double lecture) → le nouveau service devient l'écrivain → l'ancien code lit via l'API
   du service → supprimer les anciennes tables. Évitez les **doubles écritures** durables (elles divergent) : écrire une fois et
-  propager via outbox/CDC (voir [System Design Q16](system-design.md#update-database-publish-event-losing)).
+  propager via outbox/CDC (voir [System Design Q48](system-design.md#update-database-publish-event-losing)).
 - **Transactions distribuées** : l'ancienne transaction ACID unique disparaît. Remplacez-la par une **saga** (transactions
-  locales + compensations, voir [System Design Q22](system-design.md#two-phase-commit-sagas-keep)), des consommateurs idempotents et une outbox ; acceptez
+  locales + compensations, voir [System Design Q67](system-design.md#two-phase-commit-sagas-keep)), des consommateurs idempotents et une outbox ; acceptez
   la cohérence éventuelle là où le métier le permet, et gardez les invariants fortement cohérents *à l'intérieur d'un seul
   service*.
 - **Transverse** : propagation de l'authentification, traçage, contrats versionnés (tests pilotés par les consommateurs, voir
-  [Testing Q19](testing.md#consumer-driven-contract-testing-worth)), observabilité avant la bascule, SLO par service.
+  [Spring Q87](spring-architecture.md#consumer-driven-contract-testing-worth)), observabilité avant la bascule, SLO par service.
 
 **Compromis à mentionner :** la latence réseau et les pannes partielles remplacent les appels en processus (ajouter timeouts,
 retries, circuit breakers) ; coût opérationnel (pipelines, tableaux de bord, astreinte par service) ; la cohérence des
 données devient votre problème ; l'équipe doit être prête à l'exploiter (« you build it, you run it »). Résultat fréquent :
 extraire 1 à 3 services là où la douleur est réelle et garder un cœur bien structuré.
 
-### Multi-région
-
-#### Q49. Comment concevriez-vous un service pour qu'il s'exécute en active-active sur deux régions, et à quoi devez-vous renoncer ? {#design-service-run-active-active}
-L'active-active signifie que les deux régions servent du **trafic réel et acceptent des écritures**, offrant une latence plus faible aux utilisateurs proches de chaque région et la survie à la perte d'une région entière avec un temps de
-failover minimal (RTO proche de zéro, Q31). Le point dur, ce sont les données. Avec une **réplication asynchrone** entre régions, une écriture dans la région A devient visible dans B avec un certain
-délai de quelques millisecondes à quelques secondes (le replication lag est votre RPO), et si les deux régions peuvent écrire le *même enregistrement*, on obtient des **conflits** : last-write-wins par timestamp (simple, perd silencieusement des
-mises à jour et dépend de la qualité des horloges), CRDTs ou fonctions de merge pour les données à fusion naturelle (compteurs, ensembles, texte collaboratif), ou résolution au niveau
-applicatif. La réplication inter-régions **synchrone** (consensus à la Spanner) évite les conflits mais ajoute un aller-retour WAN (de dizaines à centaines de ms) à chaque écriture. Les conceptions pragmatiques contournent le
-problème : **partitionner les données par propriété** (chaque utilisateur ou tenant a une *région d'origine* qui gère ses écritures, l'autre région servant de réplique chaude — « active-active par
-shard »), garder en écrivain unique les données fortement cohérentes et sujettes aux conflits (soldes, inventaire) tout en autorisant le multi-région pour les données à forte lecture ou naturellement fusionnables, et router avec du geo-DNS ou
-du load balancing global. Ce qu'il faut construire et tester : un failover de trafic avec health checks, des choix de data stores qui supportent les écritures multi-régions (DynamoDB global tables, Cassandra,
-CockroachDB/Spanner) ou un replication lag toléré avec gestion du read-your-writes (Q21) via un routage sticky, un traitement d'événements **idempotent** car les événements sont répliqués et rejoués,
-une génération d'ID uniques qui n'entrent pas en collision entre régions, et une **marge de capacité** — si une région meurt, la survivante doit absorber 100 % du trafic, donc chacune tourne à moins de
-50 % ou fait de l'autoscaling rapide. Coûts : à peu près le double d'infrastructure, une complexité plus élevée et un rayon d'impact plus grand pour les mauvais déploiements (déployer région par région). Être honnête avec l'intervieweur : beaucoup de
-systèmes sont mieux servis par de l'active-passive avec un failover testé, et c'est l'exigence (un vrai chiffre de RTO/RPO, Q31) — et non la technologie — qui doit justifier l'active-active.
-
-**Exemple :**
-
-```text
-user 42, home = eu-west:  writes -> eu-west | reads -> nearest region | us-east holds an async replica
-eu-west dies: health check flips geo-DNS -> us-east serves user 42; replication lag was 2 s -> RPO ~ 2 s
-capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 50% or autoscale fast
-```
-
-## 🎯 Scénarios réels
+## 🎯 Scénarios réels {#scenarios}
 
 ### S1. Après un déploiement, toutes les entrées du cache expirent d'un coup et la base s'effondre {#after-deploy-every-cache-entry}
+
 - **Symptômes :** Au début de l'heure, le CPU de la BD atteint 100 %, la latence passe de 20 ms à plusieurs secondes et le
   taux de hit du cache chute de 95 % à presque zéro avant de remonter lentement.
 
@@ -1739,6 +2651,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S2. Les utilisateurs voient d'anciennes données pendant plusieurs secondes après une écriture, uniquement le soir {#users-see-old-data-several}
+
 - **Symptômes :** « J'ai enregistré mon profil et l'ancienne photo s'affiche » ; les plaintes corrèlent avec les heures de
   pointe ; la base primaire est saine.
 
@@ -1763,6 +2676,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S3. Le backlog de la file de messages grossit pendant des heures alors que les consommateurs semblent sains {#message-queue-backlog-grows-hours}
+
 - **Symptômes :** La profondeur de la file augmente régulièrement, l'âge du plus vieux message est de 3 heures, le CPU des
   consommateurs est bas, aucune erreur dans les logs.
 
@@ -1790,6 +2704,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S4. Une panne régionale devient mondiale quand le trafic bascule {#regional-outage-turns-global-one}
+
 - **Symptômes :** La région A tombe, le trafic bascule vers la région B, et en quelques minutes B devient aussi
   indisponible.
 
@@ -1815,6 +2730,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S5. Un seul élément viral rend un shard de base de données inaccessible {#single-viral-item-one-database}
+
 - **Symptômes :** Un shard est à 100 % CPU alors que les autres sont au repos ; les requêtes pour un produit ou un
   utilisateur précis expirent.
 
@@ -1839,6 +2755,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S6. La panne d'un seul serveur met hors service toute l'application {#single-server-outage-takes-down}
+
 - **Symptômes :** Un serveur plante ou devient injoignable, et l'application est entièrement hors service
   pour tous les utilisateurs jusqu'à ce qu'il soit redémarré ou remplacé manuellement.
 
@@ -1868,6 +2785,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S7. L'expiration d'un cache sur une hot key provoque un pic soudain de charge sur la base de données {#cache-expiring-hot-key-causes}
+
 - **Symptômes :** Un pic de charge bref mais sévère sur la base de données (et souvent un pic de latence ou une
   vague de timeouts correspondant) survient à intervalle prévisible, en corrélation avec l'expiration du TTL d'un élément populaire en cache.
 
@@ -1898,6 +2816,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S8. La requête retentée d'un client après un timeout crée une commande en double au lieu d'une seule {#client-retried-request-after-timeout}
+
 - **Symptômes :** Un client est débité deux fois, ou voit deux commandes identiques pour un seul clic de paiement,
   et les tickets de support mentionnent « je n'ai cliqué qu'une fois ».
 
@@ -1908,7 +2827,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 
 - **Diagnostic :** Tracer les logs de requêtes pour la paire en double — vérifier si les deux requêtes viennent
   du même client dans une courte fenêtre (un retry côté client après un timeout) et si
-  l'API a accepté l'écriture sans aucun mécanisme de dédoublonnage (Q28).
+  l'API a accepté l'écriture sans aucun mécanisme de dédoublonnage (Q57).
 - **Exemple :**
 
   ```text
@@ -1929,6 +2848,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S9. Deux moitiés d'un système distribué acceptent indépendamment des écritures conflictuelles pendant une partition réseau {#two-halves-distributed-system-independently}
+
 - **Symptômes :** Après la résolution d'une partition réseau entre deux data centers (ou deux ensembles de nœuds),
   des données conflictuelles sont découvertes — les deux côtés ont accepté des écritures pour ce qui aurait dû être
   le même enregistrement logique unique, et ils divergent.
@@ -1939,7 +2859,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
 - **Diagnostic :** C'est un résultat de « split-brain », conséquence directe et attendue d'un
-  choix de conception de système AP (favorisant la disponibilité) pendant une partition (Q12) — les deux côtés ont continué à
+  choix de conception de système AP (favorisant la disponibilité) pendant une partition (Q37) — les deux côtés ont continué à
   servir des requêtes pendant la partition (par conception, pour la disponibilité), et la réconciliation du
   conflit qui en résulte est le coût que ce choix a toujours reporté au moment de la récupération de la partition.
 - **Exemple :**
@@ -1961,6 +2881,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S10. Un utilisateur relit immédiatement ses données tout juste sauvegardées et voit l'ancienne valeur {#user-immediately-re-reads-own}
+
 - **Symptômes :** Un utilisateur met à jour son profil/ses paramètres, voit une confirmation « saved », mais au
   chargement de page suivant l'ancienne valeur est de retour — le support reçoit des signalements « mes changements ne sont pas sauvegardés »
   alors que l'écriture a clairement réussi côté serveur.
@@ -1971,7 +2892,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
 - **Diagnostic :** Vérifier si les lectures sont réparties entre les répliques indépendamment de l'endroit où
-  l'écriture précédente a atterri (Q21) — confirmer en vérifiant si la valeur « revenue en arrière » réapparaît
+  l'écriture précédente a atterri (Q34) — confirmer en vérifiant si la valeur « revenue en arrière » réapparaît
   de façon constante après un court délai (le replication lag qui rattrape) plutôt que de rester fausse indéfiniment.
 - **Exemple :**
 
@@ -1992,6 +2913,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S11. Un shard de base de données est constamment bien plus chargé que les autres, et sa surcharge dégrade périodiquement tout le système {#one-database-shard-consistently-far}
+
 - **Symptômes :** La supervision montre un shard précis avec un CPU/une latence disproportionnément élevés
   par rapport à ses semblables, et sa dégradation corrèle avec des ralentissements plus larges du système.
 
@@ -2000,7 +2922,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Un hot shard dû à un mauvais choix de clé de sharding (Q24) — un petit nombre de clés très actives
+- **Diagnostic :** Un hot shard dû à un mauvais choix de clé de sharding (Q40) — un petit nombre de clés très actives
   atterrissant sur le même shard génèrent une part disproportionnée de la charge totale, et la
   capacité propre du shard est le vrai goulot d'étranglement alors que la capacité globale du cluster semble correcte en
   agrégé.
@@ -2014,7 +2936,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 
 - **Résolution :** Une atténuation à court terme peut consister à isoler manuellement ou à mettre spécialement en cache les
   données de la ou des hot keys concernées ; le correctif durable est un re-sharding avec une clé (ou une stratégie intégrant le
-  consistent hashing, Q25, ou le fractionnement supplémentaire d'une clé aberrante) qui répartit la charge plus uniformément.
+  consistent hashing, Q41, ou le fractionnement supplémentaire d'une clé aberrante) qui répartit la charge plus uniformément.
 - **Prévention :** Modéliser un biais réaliste du pattern d'accès (pas seulement le volume de stockage) lors du
   choix initial d'une clé de sharding, en vérifiant spécifiquement les aberrations connues ou plausibles à forte activité avant de
   s'engager sur une clé qui les concentrerait sur un seul shard.
@@ -2022,6 +2944,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S12. Le choix de la réplication asynchrone pour la disponibilité mène à un vrai incident de perte de données, visible des utilisateurs, lors d'un failover {#choosing-asynchronous-replication-availability-leads}
+
 - **Symptômes :** La défaillance d'une base de données primaire déclenche un failover vers une réplique, et des utilisateurs signalent que des données
   qu'ils avaient récemment soumises (dans les secondes précédant la panne) sont absentes de la
   réplique promue.
@@ -2032,7 +2955,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
 - **Diagnostic :** C'est la conséquence directe et connue du choix de conception de la réplication async
-  (Q20) qui se manifeste pour de vrai — le replication lag signifiait que la réplique n'était pas complètement à jour au
+  (Q32) qui se manifeste pour de vrai — le replication lag signifiait que la réplique n'était pas complètement à jour au
   moment du failover, et toute écriture non encore répliquée à cet instant est réellement perdue.
 - **Exemple :**
 
@@ -2044,7 +2967,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
   ```
 
 - **Résolution :** Communiquer en toute transparence avec les utilisateurs concernés sur les données perdues précises si
-  elles sont identifiables, et réévaluer si le RPO (Q31) que cet incident vient de démontrer en
+  elles sont identifiables, et réévaluer si le RPO (Q72) que cet incident vient de démontrer en
   pratique correspond réellement à ce que le métier avait prévu lors du choix de la réplication async — si la
   tolérance a été surestimée, c'est le déclencheur pour revenir vers une conception à RPO plus strict pour les
   données précises où cela compte le plus.
@@ -2055,6 +2978,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S13. Un service central devient le goulot d'étranglement dominant du système alors que le trafic de l'entreprise est multiplié par 10 {#core-service-becomes-system-dominant}
+
 - **Symptômes :** Un service conçu des années plus tôt pour une échelle bien plus petite est désormais constamment
   le facteur limitant du débit et de la latence globaux du système, malgré diverses optimisations
   tactiques déjà appliquées.
@@ -2077,8 +3001,8 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
   not a fixable inefficiency
   ```
 
-- **Résolution :** Si c'est réellement architectural, c'est là que les décisions de la Q32 (monolithe vers microservices)
-  ou de sharding de la Q24 sont revisitées avec l'avantage de connaître désormais réellement les vrais
+- **Résolution :** Si c'est réellement architectural, c'est là que les décisions de la Q66 (monolithe vers microservices)
+  ou de sharding de la Q40 sont revisitées avec l'avantage de connaître désormais réellement les vrais
   patterns d'accès et le vrai goulot d'étranglement — proposer une ré-architecture précise ciblant le goulot d'étranglement
   mesuré, pas une réécriture générale pour elle-même.
 - **Prévention :** Revisiter proactivement les hypothèses d'architecture aux jalons de croissance significatifs —
@@ -2088,6 +3012,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S14. Une dépendance lente déclenche une panne complète du système qui se poursuit longtemps après le rétablissement de la dépendance {#slow-dependency-triggers-full-system}
+
 - **Symptômes :** Le service de recommandations devient lent pendant deux minutes (un mauvais déploiement, depuis annulé). En
   cinq minutes, la page produit, le paiement et le login échouent tous avec des timeouts. La dépendance est de nouveau saine, pourtant la plateforme reste hors service
   pendant 40 minutes de plus et ne se rétablit qu'après que les ingénieurs ont redémarré des services et bloqué le trafic au load balancer.
@@ -2097,7 +3022,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Une **défaillance en cascade et métastable** (Q29). Tracer le chemin de la requête : le service produit appelle les recommandations de façon synchrone avec un
+- **Diagnostic :** Une **défaillance en cascade et métastable** (Q59). Tracer le chemin de la requête : le service produit appelle les recommandations de façon synchrone avec un
   timeout de 10 secondes, donc pendant le ralentissement chaque thread worker est en attente ; le thread pool et le connection pool
   saturent, les health checks échouent, les instances sont redémarrées (caches froids, démarrage coûteux), et les clients et services en amont **retentent**, multipliant la charge
   par 2–3. Même quand la dépendance se rétablit, le trafic de retries plus le démarrage à froid maintiennent le système au-dessus de sa capacité, donc il reste hors service — le déclencheur a disparu mais la boucle de rétroaction l'entretient.
@@ -2121,6 +3046,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S15. Une clé Redis reçoit l'essentiel du trafic ; ce nœud sature alors que la moyenne du cluster paraît correcte {#one-redis-key-receives-most}
+
 - **Symptômes :** Pendant une vente flash, un nœud Redis Cluster est à 100 % de CPU avec une latence croissante et des timeouts, alors que les autres nœuds sont à 10 %.
   Ajouter des nœuds et resharder n'aide pas. La page de détail produit de l'article en vente est lente pour tout le monde.
 
@@ -2129,7 +3055,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Une **hot key** : une clé est mappée sur un slot d'un nœud, donc ajouter des shards ne peut pas répartir sa charge (la leçon de la clé de sharding de la Q24, dans un cache). Confirmer avec
+- **Diagnostic :** Une **hot key** : une clé est mappée sur un slot d'un nœud, donc ajouter des shards ne peut pas répartir sa charge (la leçon de la clé de sharding de la Q40, dans un cache). Confirmer avec
   `redis-cli --hotkeys` (nécessite la politique LFU) ou un échantillonnage bref de `MONITOR`, des métriques d'accès par clé dans le client, et le CPU/réseau au niveau des nœuds comparés sur le cluster.
   Lié au stampede d'expiration de cache de la S7 : vérifier si la clé expire aussi simultanément pour tous les clients.
 - **Exemple :**
@@ -2141,7 +3067,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 
 - **Résolution :** Réduire la charge sur la clé unique : ajouter un petit **cache local in-process** (un TTL de quelques secondes via Caffeine) pour que la plupart des lectures ne quittent jamais l'instance applicative ; **répliquer
   la hot key** sous plusieurs noms (`product:99871#0..7`, en choisir un au hasard en lecture, écrire dans tous) pour la répartir sur les nœuds ; utiliser des read replicas pour les lectures ; servir la
-  page via le CDN (Q27). Se protéger du stampede d'expiration avec des TTL jitterés et du request coalescing/single-flight. Vérifier avec un test de charge aux débits de vente flash qu'aucun nœud isolé
+  page via le CDN (Q30). Se protéger du stampede d'expiration avec des TTL jitterés et du request coalescing/single-flight. Vérifier avec un test de charge aux débits de vente flash qu'aucun nœud isolé
   ne dépasse ~60 % de CPU.
 - **Prévention :** Tester en charge avec des distributions *biaisées* réalistes (Zipf), pas des clés uniformes ; surveiller le trafic par clé ou par slot ; préchauffer et prérépliquer les articles chauds connus
   (produits de campagne) avant un événement ; concevoir les clés pour que les articles extrêmement populaires disposent d'un cache à plusieurs niveaux.
@@ -2149,6 +3075,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S16. La facture cloud mensuelle est 3× la prévision et personne ne sait pourquoi {#monthly-cloud-bill-3-forecast}
+
 - **Symptômes :** La finance signale une facture de 180 k$ contre les 60 k$ attendus. Il n'y a pas eu de croissance de trafic de cet ordre, et personne ne peut désigner
   un changement précis ; le dashboard de coûts montre « EC2-Other » et « Data Transfer » comme lignes les plus importantes.
 
@@ -2178,6 +3105,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S17. Une migration de données big-bang échoue à mi-parcours du cutover, et l'équipe ne peut pas revenir en arrière proprement {#big-bang-data-migration-fails}
+
 - **Symptômes :** Lors d'un cutover un samedi vers une nouvelle base de données (ou un nouveau service) après un projet de migration de six mois, le script de migration échoue à 60 % à cause de données
   inattendues (lignes legacy malformées). L'application a déjà basculé certains écrivains vers le nouveau système, donc les deux stores contiennent maintenant des données différentes. L'équipe débat
   pendant des heures entre rouler en avant et revenir en arrière ; la direction demande une ETA que personne ne peut donner.
@@ -2209,6 +3137,7 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 </details>
 
 ### S18. Le trafic de réservation est multiplié par 50 à l'ouverture d'une campagne de vaccination, et l'API de réservation tombe {#booking-traffic-jumps-50x-vaccination}
+
 - **Symptômes :** À 8 h, la campagne est annoncée à la télévision. En quelques minutes, le p99 de la recherche de disponibilités monte à 10 s, la réservation renvoie des 5xx, le pool de connexions à la base est épuisé, et les utilisateurs qui réessaient aggravent la situation.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
@@ -2217,54 +3146,164 @@ capacity: 2 regions x 50% load each; the survivor must absorb 100% -> run below 
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
 - **Diagnostic :** Le trafic de lecture (recherche de disponibilités) et d'écriture (réservation) partagent la même base primaire et le même pool. Chaque recherche recalcule les créneaux depuis la table des rendez-vous. Quelques centres populaires deviennent des lignes chaudes, si bien que les réservations attendent des verrous et gardent leurs connexions plus longtemps. Les relances client sans backoff multiplient la charge. Vérifiez le temps d'attente du pool, les attentes de verrous dans `pg_stat_activity`, les requêtes les plus coûteuses en temps total et le nombre de requêtes par utilisateur.
-- **Résolution :** Placez une **salle d'attente virtuelle** en bordure qui admet les utilisateurs au rythme que le backend peut absorber. Servez les disponibilités depuis un cache ou un réplica avec un TTL court (quelques secondes de retard sont acceptables, car la réservation revérifie). Gardez la transaction de réservation courte, imposez l'absence de chevauchement en base ([Persistence Q28](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)) et renvoyez vite un `409` quand le créneau est pris. Limitez le débit par utilisateur et par IP, et ajoutez des instances aux couches sans état.
-- **Prévention :** Faites un test de charge sur un profil « ouverture de campagne » (spike test, voir [Performance Q1](performance-load-testing.md#load-stress-spike-soak-tests)). Pré-dimensionnez avant les annonces connues, gardez la salle d'attente derrière un feature flag, séparez les pools de lecture et d'écriture, et alertez sur la saturation du pool et le taux d'erreur des réservations.
+- **Résolution :** Placez une **salle d'attente virtuelle** en bordure qui admet les utilisateurs au rythme que le backend peut absorber. Servez les disponibilités depuis un cache ou un réplica avec un TTL court (quelques secondes de retard sont acceptables, car la réservation revérifie). Gardez la transaction de réservation courte, imposez l'absence de chevauchement en base ([Persistence Q44](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)) et renvoyez vite un `409` quand le créneau est pris. Limitez le débit par utilisateur et par IP, et ajoutez des instances aux couches sans état.
+- **Prévention :** Faites un test de charge sur un profil « ouverture de campagne » (spike test, voir [Observabilité Q5](observability.md#load-stress-spike-soak-tests)). Pré-dimensionnez avant les annonces connues, gardez la salle d'attente derrière un feature flag, séparez les pools de lecture et d'écriture, et alertez sur la saturation du pool et le taux d'erreur des réservations.
 
 </details>
 
-## 🗣️ Questions posées en entretien
+## 🗣️ Questions rapportées d'entretiens {#reported}
 
-Questions rapportées d'entretiens réels, regroupées par sujet. Chacune a une courte réponse type : approfondissez avec les questions et scénarios détaillés ci-dessus, et dites la réponse à voix haute.
+Des questions rapportées de vrais entretiens, groupées par thème. Chacune a une courte réponse modèle : développez-la avec les questions détaillées et les scénarios ci-dessus, et dites la réponse à voix haute.
 
-### Microservices & résilience
+### Microservices et résilience
 
 #### R1. Le service A appelle B, qui appelle C, et C est en panne. Comment empêcher la propagation de la panne ? {#service-calls-b-calls-c}
-**Réponse :** Timeouts partout, **circuit breaker** (échec rapide dès que C est malsain), **bulkheads** (pools de threads/limites de connexions isolés par dépendance), retries bornés avec backoff et jitter, replis/données en cache/dégradation gracieuse, et messagerie asynchrone quand une réponse synchrone n'est pas nécessaire. Ajouter health checks, délestage de charge et alertes.
+
+**Réponse :**
+
+- **Timeouts** sur chaque appel.
+- **Circuit breaker** : échouer vite dès que C est malade.
+- **Bulkheads** : un pool séparé par dépendance.
+- Peu de retries, avec backoff et jitter.
+- **Fallback** : données en cache ou fonctionnalité dégradée.
+- Messagerie asynchrone quand aucune réponse immédiate n'est nécessaire.
+- Health checks, délestage, alertes.
 
 #### R2. Un microservice devient lent et affecte tout le système. Quels patterns mettre en place ? {#one-microservice-becomes-slow-affects}
-**Réponse :** Timeouts, circuit breaker, bulkhead, rate limiting et délestage, backpressure, cache, découplage asynchrone/par files, autoscaling, et retries seulement avec un budget (les tempêtes de retries aggravent). Utiliser le traçage distribué pour trouver quelle dépendance est lente.
+
+**Réponse :**
+
+- Timeouts, circuit breaker, bulkhead.
+- Rate limiting, délestage, backpressure.
+- Cache, ou file pour découpler.
+- Autoscaling ; des retries seulement dans un budget, sinon ils aggravent.
+- Trouver la dépendance lente avec le traçage distribué.
 
 #### R3. Comment gérer les pannes en cascade dans les microservices ? {#handle-cascading-failures-microservices}
-**Réponse :** Même boîte à outils : échouer vite (timeouts, circuit breakers), isoler (bulkheads, pools séparés), dégrader proprement (replis, cache périmé), délester, éviter les chaînes d'appels synchrones, et tester la panne par chaos engineering et tests de charge.
+
+**Réponse :**
+
+- **Échouer vite** : timeouts, circuit breakers.
+- **Isoler** : bulkheads.
+- **Dégrader** : fallbacks, cache périmé.
+- **Délester**, et éviter les longues chaînes d'appels synchrones.
+- **Tester** les pannes avec du chaos engineering et des tests de charge.
 
 #### R4. Comment tracer une requête à travers 15 microservices ? {#trace-request-across-15-microservices}
-**Réponse :** Traçage distribué : propager un **trace ID** (W3C `traceparent`) via les en-têtes et les métadonnées de messages, instrumenter avec OpenTelemetry, collecter dans Tempo/Jaeger/Zipkin, et mettre le trace ID dans chaque ligne de log structurée (MDC) pour corréler logs, métriques et traces.
+
+**Réponse :**
+
+- Utiliser le **traçage distribué** : un **trace id** (en-tête W3C `traceparent`) transmis par les en-têtes HTTP et les métadonnées des messages.
+- Instrumenter avec **OpenTelemetry** ; collecter dans Tempo, Jaeger ou Zipkin.
+- Mettre le trace id dans chaque ligne de log, pour relier logs, métriques et traces.
+
+- En Java, le **MDC** (mapped diagnostic context) des logs ajoute l'identifiant à chaque ligne.
 
 #### R5. Un microservice doit communiquer avec un autre. REST, Kafka ou gRPC ? Pourquoi ? {#one-microservice-communicate-another-rest}
-**Réponse :** Réponse immédiate nécessaire, contrat simple → REST ; faible latence/contrat typé/interne/streaming → gRPC ; fire-and-forget, diffusion, résilience aux pannes ou rejeu → Kafka. Énoncer le compromis : couplage synchrone et disponibilité contre complexité asynchrone et cohérence à terme.
+
+**Réponse :**
+
+| Besoin | Choisir |
+|---|---|
+| Une réponse immédiate, contrat simple | REST |
+| Faible latence, contrat typé, interne, streaming | gRPC |
+| Envoyer sans attendre, plusieurs consommateurs, récepteur peut-être absent, rejeu | Kafka |
+
+Dites le compromis : les appels synchrones couplent la disponibilité ; les messages asynchrones ajoutent de la complexité et de la cohérence à terme.
 
 #### R6. Un client signale que le même paiement a été traité deux fois. Comment éviter le traitement en double ? {#customer-reports-same-payment-was}
-**Réponse :** Idempotence : le client envoie une **idempotency key** ; le serveur la stocke avec le résultat sous contrainte d'unicité et renvoie le résultat stocké en cas de nouvel essai. Rendre aussi les consommateurs idempotents (table de dédup / upsert), et utiliser l'outbox pour éviter la double publication. Voir aussi la réponse sur les paiements en double dans [Java Core & JVM](java-core-jvm.md).
+
+**Réponse :**
+
+- Le client envoie une **clé d'idempotence**.
+- Le serveur la stocke avec le résultat sous une contrainte d'unicité et renvoie ce résultat en cas de nouvelle tentative.
+- Les consommateurs sont idempotents aussi (table de déduplication ou upsert).
+- Utiliser l'outbox pour éviter de publier deux fois.
+
+Voir aussi la réponse sur les paiements en double dans [Java Core & JVM](java-core-jvm.md).
 
 #### R23. Comment fonctionnent la découverte de services et la répartition de charge en microservices (Eureka/Consul, Kubernetes), et que fait l'API gateway ? {#service-discovery-load-balancing-gateway}
-**Réponse :** Les instances vont et viennent, on ne peut donc pas coder des IP en dur. **Découverte de services** : chaque instance s'**enregistre** auprès d'un registre (Eureka, Consul) et envoie des heartbeats ; les appelants cherchent les instances saines par nom de service. Le **load balancing côté client** (Spring Cloud LoadBalancer) choisit une instance dans la liste ; côté **serveur**, un load balancer/une gateway est placé devant. Sur **Kubernetes**, Eureka est rarement nécessaire : un `Service` donne un nom DNS stable et kube-proxy/l'ingress répartit sur les pods prêts (les readiness probes décident de l'appartenance). L'**API gateway** est le point d'entrée externe : routage, TLS, authentification, rate limiting, agrégation de requêtes, traduction de protocoles et versionnement des API publiques ; les appels internes passent de service à service (ou par un mesh). Versionner les API de microservices de façon additive (expand/contract) et faire cohabiter ancienne et nouvelle version pendant la migration.
+
+**Réponse :**
+
+Les instances vont et viennent : les appelants ne peuvent pas coder des adresses IP en dur.
+
+- **Découverte de services** : chaque instance s'inscrit dans un registre (Eureka, Consul) et envoie des heartbeats ; les appelants cherchent les instances saines par nom.
+- La **répartition côté client** (Spring Cloud LoadBalancer) choisit dans cette liste ; **côté serveur**, on met un répartiteur devant.
+- Sur **Kubernetes**, Eureka est en général inutile : un `Service` donne un nom DNS stable et répartit sur les pods prêts.
+- L'**API gateway** est l'entrée externe : routage, TLS, authentification, rate limiting, agrégation, versionnement.
+- Faire évoluer les API en ajoutant d'abord, et faire tourner l'ancienne et la nouvelle version côte à côte.
 
 #### R24. Pourquoi réessayer 10 fois immédiatement aggrave-t-il une panne, et comment combiner retries, circuit breaker, timeouts et fallbacks ? {#retry-storm-backoff-jitter-circuit-breaker}
-**Réponse :** Des retries immédiats multiplient la charge sur un service déjà en difficulté : N clients × 10 tentatives = une **tempête de retries / thundering herd** qui l'empêche de récupérer. Faire les retries correctement : seulement pour des appels **idempotents** et des erreurs transitoires (5xx, timeouts, pas 4xx), **backoff exponentiel avec jitter** (`delay = random(0, base·2^n)`) pour désynchroniser les clients, un **nombre max de tentatives** réduit et un **budget de retries**. Combiner : un **timeout** sur chaque appel (borne l'attente), puis retry, puis un **circuit breaker** (au-delà d'un taux d'échec il s'ouvre et échoue vite pendant un délai, puis sondes en half-open), un **bulkhead** pour isoler les pools, et un **fallback** (valeur en cache, défaut, fonction dégradée). Si A réessaie sans fin B qui ne récupère jamais, le pattern manquant est le circuit breaker : il cesse de marteler B et lui laisse de l'air. Dans Resilience4j l'ordre est typiquement Retry → CircuitBreaker → RateLimiter → TimeLimiter → Bulkhead.
+
+**Réponse :**
+
+Des retries immédiats multiplient la charge d'un service déjà en difficulté : une **tempête de retries** qui l'empêche de se relever.
+
+- Ne réessayer que les appels **idempotents** et les erreurs temporaires (5xx, timeouts, pas les 4xx).
+- **Backoff exponentiel avec jitter** (`délai = aléa(0, base·2^n)`).
+- Peu de tentatives, et un **budget de retries**.
+- Combiner : **timeout**, puis retry, puis **circuit breaker** (ouvert, refroidissement, semi-ouvert), un **bulkhead**, un **fallback**.
+- Si A réessaie sans fin un B qui ne revient pas, la pièce manquante est le circuit breaker.
+- Ordre habituel de Resilience4j : Retry → CircuitBreaker → RateLimiter → TimeLimiter → Bulkhead.
 
 #### R25. Qu'est-ce que l'architecture orientée événements, et quels en sont des exemples concrets ? {#event-driven-architecture-examples}
-**Réponse :** Les services communiquent en **publiant des événements** (des faits survenus : `OrderPlaced`) vers un broker, et les services intéressés **réagissent** au lieu d'être appelés. Avantages : faible couplage (le producteur ignore les consommateurs), mise à l'échelle indépendante, tolérance à l'indisponibilité d'un consommateur, piste d'audit et ajout aisé de nouveaux consommateurs. Coûts : cohérence à terme, débogage/traçage plus difficile, gestion de l'ordre et des doublons, évolution des schémas. Exemples : **e-commerce** (`OrderPlaced` → paiement, stock, e-mail, analytique réagissent chacun) ; **banque** (événements de transactions alimentant détection de fraude et notifications) ; **IoT/télémétrie** (événements de capteurs → traitement en flux/alertes) ; **CDC** (changements en base → index de recherche et invalidation de cache) ; **VTC** (événements de position → matching et ETA). Patterns associés : outbox, consommateurs idempotents, sagas, event sourcing/CQRS.
+
+**Réponse :**
+
+Les services publient des **événements** (des faits : `OrderPlaced`) vers un broker ; les services intéressés réagissent.
+
+- **Bénéfices :** couplage faible, passage à l'échelle indépendant, un consommateur peut être absent, piste d'audit, facile d'ajouter des consommateurs.
+- **Coûts :** cohérence à terme, débogage plus dur, ordre, doublons, changements de schéma.
+- **Exemples :** e-commerce (paiement, stock, e-mail réagissent à une commande), banque (détection de fraude sur les transactions), flux de capteurs IoT, CDC (les changements de la base mettent à jour l'index de recherche), positions dans le VTC.
+- **Va avec :** outbox, consommateurs idempotents, sagas, event sourcing, CQRS.
 
 #### R26. Comment déployer une nouvelle version d'un service sans interruption ? {#zero-downtime-deployment-new-version}
-**Réponse :** Ne jamais arrêter l'ancienne version avant que la nouvelle soit prête. Stratégies : **rolling update** (remplacement progressif des pods, `maxUnavailable: 0`, `maxSurge: 1`), **blue-green** (environnement complet bis, bascule du trafic, rollback instantané), **canary** (1–5 % du trafic, surveillance du taux d'erreur/latence, puis montée en charge ; automatisable avec Argo Rollouts/Flagger). Prérequis : **readiness probes** (seuls les pods prêts reçoivent du trafic), **arrêt gracieux** (`SIGTERM` → arrêter d'accepter, terminer les requêtes en cours ; `server.shutdown=graceful` côté Spring, `terminationGracePeriodSeconds`, un `sleep` en `preStop` pour que le load balancer retire d'abord le pod), **migrations de base rétrocompatibles** (expand/contract : ajouter une colonne nullable → déployer → remplir → basculer → supprimer plus tard) et compatibilité des API/événements pour que ancienne et nouvelle versions coexistent ; plus des **feature flags** pour découpler déploiement et mise en production, et un rollback testé.
+
+**Réponse :**
+
+Ne jamais arrêter l'ancienne version avant que la nouvelle soit prête.
+
+- **Stratégies :** rolling update (`maxUnavailable: 0`, `maxSurge: 1`), blue-green, canary (Argo Rollouts, Flagger).
+- **Readiness probes** : seuls les pods prêts reçoivent du trafic.
+- **Arrêt gracieux** : sur `SIGTERM`, ne plus accepter et finir les requêtes en cours (Spring `server.shutdown=graceful`, `terminationGracePeriodSeconds`, un `sleep` en `preStop`).
+- **Changements de base compatibles** : ajouter une colonne nullable → déployer → remplir → basculer → supprimer plus tard.
+- Les **feature flags** séparent le déploiement de la mise à disposition ; avoir un rollback testé.
+
+- Le `sleep` en `preStop` laisse le load balancer retirer le pod d'abord ; les formats d'API et d'événements doivent aussi rester compatibles.
 
 #### R27. Un microservice est très lent à cause d'appels à des API externes. Comment l'optimiser ? {#slow-microservice-external-api-optimise}
-**Réponse :** Mesurer d'abord (tracer quel appel domine), puis appliquer dans cet ordre : (1) **timeouts** et circuit breaker pour qu'une API externe lente ne retienne pas vos threads ; (2) **paralléliser les appels indépendants** (`CompletableFuture.allOf`, concurrence structurée/threads virtuels, réactif) pour que la latence soit celle du plus lent, pas la somme ; (3) **mettre en cache** les réponses qui changent peu (Redis/Caffeine, TTL et stale-while-revalidate) ; (4) **pool de connexions et keep-alive/HTTP2** pour éviter de nouveaux handshakes TLS ; (5) **regrouper** les appels (une requête bulk au lieu de N) et dédupliquer les requêtes identiques ; (6) sortir le travail non critique du **chemin de la requête** (file + worker, réponse `202`) ; (7) une couche **BFF/agrégation** pour composer plusieurs appels aval en un aller-retour pour le client ; (8) un **bulkhead** par dépendance et un rate limit sortant pour respecter le quota du fournisseur ; (9) des **fallbacks** gracieux (valeur par défaut ou périmée).
+
+**Réponse :**
+
+Mesurer d'abord (quel appel domine ?), puis :
+
+1. Timeouts et circuit breaker.
+2. Appeler les API indépendantes **en parallèle** (`CompletableFuture.allOf`, threads virtuels) : la latence devient celle du plus lent, pas la somme.
+3. Mettre en cache les réponses qui changent peu (Redis, Caffeine, stale-while-revalidate).
+4. Réutiliser les connexions (keep-alive, HTTP/2).
+5. Grouper et dédupliquer les appels.
+6. Mettre le travail non critique en file et renvoyer `202`.
+7. Agréger plusieurs appels derrière un endpoint (**BFF**, backend for frontend).
+8. Un bulkhead par dépendance, et respecter le quota du fournisseur.
+9. Fallbacks.
 
 #### R28. Concevoir une architecture de bout en bout pour une application microservices réelle. {#end-to-end-microservices-architecture}
-**Réponse :** La dérouler de haut en bas. **Bord** : CDN + WAF → API gateway (TLS, authentification, rate limiting). **Services** : contextes délimités (utilisateurs, catalogue, commandes, paiements, notifications), chacun avec **sa propre base** (database-per-service), sans état et conteneurisés sur Kubernetes (HPA, probes readiness/liveness). **Communication** : REST/gRPC pour les requêtes qui attendent une réponse, **événements Kafka** pour les changements d'état (outbox pour la fiabilité, consommateurs idempotents, sagas pour les workflows inter-services). **Données** : PostgreSQL par service, cache Redis, moteur de recherche, stockage objet pour les fichiers. **Résilience** : timeouts, retries avec backoff, circuit breakers, bulkheads, dégradation gracieuse. **Sécurité** : OAuth2/OIDC à la gateway, mTLS ou mesh entre services, gestionnaire de secrets. **Livraison** : pipelines CI/CD par service, conteneurs, GitOps, releases canary. **Observabilité** : logs structurés avec IDs de corrélation, métriques (RED), traces distribuées (OpenTelemetry), alertes basées sur les SLO. Annoncer les compromis : commencer avec peu de services plus gros ; chaque service de plus coûte en exploitation.
+
+**Réponse :**
+
+- **Bordure :** CDN et **WAF** (pare-feu applicatif web) → API gateway (TLS, auth, rate limit).
+- **Services :** un par domaine métier (utilisateurs, catalogue, commandes, paiements, notifications), chacun avec **sa propre base**, stateless, sur Kubernetes.
+- **Communication :** REST/gRPC quand une réponse est nécessaire, **événements Kafka** pour les changements d'état (outbox, consommateurs idempotents, sagas).
+- **Données :** PostgreSQL, Redis, un moteur de recherche, du stockage objet.
+- **Résilience :** timeouts, retries, circuit breakers, bulkheads, dégradation.
+- **Sécurité :** OAuth2/OIDC, mTLS (les deux côtés présentent un certificat) ou service mesh, gestionnaire de secrets.
+- **Livraison :** un pipeline par service, conteneurs, GitOps, canary.
+- **Observabilité :** logs avec identifiants de corrélation, métriques, traces, alertes sur SLO.
+- **Compromis :** commencer avec peu de services, plus gros.
 
 #### R43. Pourquoi utiliser une architecture microservices, et quels sont ses avantages (et ce qu'on paie en échange) ? {#why-microservices-architecture-advantages}
+
 **Réponse :** Les microservices découpent une application en petits services, chacun construit autour d'une **capacité métier** (un bounded context : commandes, paiements, catalogue), avec **sa propre base de données**, déployé indépendamment et communiquant par le réseau (REST, gRPC, événements). On le choisit surtout pour des raisons **organisationnelles** : plusieurs équipes doivent livrer sans s'attendre (loi de Conway), et certaines parties du système ont des besoins de charge ou de fiabilité très différents.
 
 **Avantages :**
@@ -2288,209 +3327,609 @@ Services  -> autoscaling du seul checkout + paiement ; le reporting peut crasher
              l'équipe paiements déploie un correctif à 14h sans attendre l'équipe catalogue.
 ```
 
-**Pourquoi c'est un piège :** ne citer que les avantages fait junior. Une réponse senior donne les avantages **et** les coûts, relie le choix à une contrainte réelle (taille des équipes, scalabilité indépendante, contention sur les déploiements), et dit que le choix par défaut est un **monolithe modulaire** découpé plus tard selon des frontières éprouvées ([Q32](#monolith-better-choice-microservices-real), [Q48](#extract-service-monolith-disrupting-users)).
+**Pourquoi c'est un piège :** ne citer que les avantages fait junior. Une réponse senior donne les avantages **et** les coûts, relie le choix à une contrainte réelle (taille des équipes, scalabilité indépendante, contention sur les déploiements), et dit que le choix par défaut est un **monolithe modulaire** découpé plus tard selon des frontières éprouvées ([Q66](#monolith-better-choice-microservices-real), [Q95](#extract-service-monolith-disrupting-users)).
 
 ### Paiements / virement de fonds
 
 #### R7. Concevez un système de virement capable de gérer des millions de transactions. {#design-fund-transfer-system-capable}
-**Réponse :** Clarifier les exigences (cohérence, latence, volume). API (`POST /transfers` idempotent) → service de virement qui écrit une ligne de virement plus un grand livre (double entrée) dans une transaction ACID, partitionnée par compte ; événements via outbox vers Kafka (clé = compte) pour notifications/risque/reporting ; orchestration asynchrone des étapes inter-services (saga) ; cohérence forte pour les soldes, à terme pour les modèles de lecture ; réplicas/cache en lecture ; piste d'audit, rapprochement, observabilité.
+
+**Réponse :**
+
+- Clarifier cohérence, latence et volume.
+- `POST /transfers` idempotent.
+- La ligne du virement et un **grand livre en partie double** (chaque mouvement est un débit et un crédit) dans une transaction ACID, partitionné par compte.
+- Événements via une outbox vers Kafka (clé = compte) pour les notifications, le risque, les rapports.
+- Une saga pour les étapes entre services.
+- Cohérence forte pour les soldes, à terme pour les vues de lecture.
+- Piste d'audit, job de rapprochement, observabilité.
+
+- Des réplicas et des caches servent les lectures.
 
 #### R8. Que se passe-t-il si le compte A est débité mais que le crédit du compte B échoue ? {#happens-account-debited-but-account}
-**Réponse :** Ne jamais laisser l'opération à moitié faite. Dans une seule base : une transaction annule les deux. Entre services : une **saga** avec action compensatoire (rembourser/annuler le débit), un état en attente, des reprises du crédit avec idempotence, et un job de rapprochement pour les virements bloqués. L'argent est modélisé en écritures de grand livre, donc traçable.
+
+**Réponse :**
+
+Ne jamais laisser le travail à moitié fait.
+
+- **Une seule base :** une transaction annule les deux.
+- **Plusieurs services :** une **saga** : état en attente, retries idempotents du crédit, puis **compensation** (annuler le débit).
+- Un job de rapprochement repère les virements bloqués. Les écritures du grand livre rendent chaque mouvement traçable.
 
 #### R9. Comment éviter les transactions en double si l'utilisateur clique plusieurs fois ? {#prevent-duplicate-transactions-user-clicks}
-**Réponse :** Désactiver le bouton côté client (UX seulement), et imposer côté serveur une **idempotency key** (contrainte d'unicité) pour que les requêtes répétées renvoient le premier résultat. Ajouter un verrouillage optimiste/pessimiste ou une transition d'état conditionnelle sur le virement.
+
+**Réponse :**
+
+- Désactiver le bouton (confort seulement).
+- Imposer côté serveur avec une **clé d'idempotence** et une contrainte d'unicité : les répétitions renvoient le premier résultat.
+- Ajouter un verrou ou un changement d'état conditionnel sur le virement.
 
 #### R10. Comment garantir que les transactions d'un compte sont traitées dans l'ordre ? {#ensure-transactions-account-processed-order}
-**Réponse :** Partitionner par compte : clé Kafka = ID du compte pour que les événements aillent dans une partition consommée séquentiellement ; ou une file/un verrou par compte ; numéro de séquence par compte et rejet/mise en attente des événements hors ordre. Éviter le traitement parallèle au sein d'un même compte.
+
+**Réponse :**
+
+- **Partitionner par compte** : clé Kafka = id du compte, un seul consommateur traite les événements d'un compte dans l'ordre.
+- Ou une file ou un verrou par compte.
+- Un numéro de séquence par compte ; retenir les événements arrivés trop tôt.
 
 #### R11. Quelle conception pour éviter les doublons et garantir un traitement correct ? {#design-avoid-duplicate-transactions-ensure}
-**Réponse :** Idempotency key + contrainte d'unicité, outbox transactionnel pour une publication fiable, consommateurs idempotents (inbox/dédup), partitionnement par compte pour l'ordre, écritures ACID au grand livre, saga avec compensation pour les étapes inter-services, et rapprochement comme filet de sécurité.
+
+**Réponse :**
+
+- Clé d'idempotence avec contrainte d'unicité.
+- Outbox transactionnelle, consommateurs idempotents (une table **inbox** des messages traités).
+- Partitionner par compte pour l'ordre.
+- Écritures ACID au grand livre, saga avec compensation.
+- Le rapprochement comme filet de sécurité.
 
 #### R12. Expliquez comment le pattern Saga peut servir au virement de fonds. {#saga-pattern-used-fund-transfer}
-**Réponse :** Découper le virement en transactions locales : *réserver/débiter A → créditer B → confirmer*. Chaque étape a une **compensation** (libérer la réservation / rembourser A). Si le crédit de B échoue après les reprises, exécuter les compensations en sens inverse. Orchestration (coordinateur central, état plus lisible) ou chorégraphie (événements, moins de couplage, plus dur à tracer).
+
+**Réponse :**
+
+- Étapes locales : débiter (ou bloquer) A → créditer B → confirmer.
+- Chaque étape a une compensation (libérer le blocage, rembourser A).
+- Si le crédit de B échoue malgré les retries, compenser dans l'ordre inverse.
+- Orchestration (un coordinateur, plus facile à suivre) ou chorégraphie (événements, plus lâche, plus dur à tracer).
 
 #### R13. Expliquez l'architecture/le flux d'un système de virement basé sur une Saga. {#architecture-flow-saga-based-fund}
-**Réponse :** 1) Le client envoie `POST /transfers` avec idempotency key → le service stocke `PENDING` + un événement outbox. 2) L'orchestrateur/événement Kafka → le service Comptes débite A (ou pose une réservation), émet `Debited`. 3) Crédite B, émet `Credited`. 4) Virement marqué `COMPLETED`.
 
-En cas d'échec : `CreditFailed` → compensation (`Refund A`) → `FAILED`. Toutes les étapes idempotentes, état persisté, timeouts et job de reprise pour les sagas bloquées, DLQ et alertes.
+**Réponse :**
+
+1. `POST /transfers` avec clé d'idempotence → le service de virement stocke `PENDING` et un événement outbox.
+2. Le service de comptes débite ou bloque A, émet `Debited`.
+3. B est crédité, émet `Credited`.
+4. Le virement passe à `COMPLETED`.
+
+En cas d'échec : `CreditFailed` → rembourser A → `FAILED`. Toutes les étapes idempotentes, état sauvegardé, timeouts et job de reprise pour les sagas bloquées, DLQ et alertes.
 
 #### R14. Quelle base de données choisir et pourquoi ? {#database}
-**Réponse :** Pour l'argent : une base relationnelle ACID (PostgreSQL) pour le grand livre et les soldes, avec cohérence forte et contraintes. Ajouter Redis pour l'idempotence/le cache, Kafka pour les événements, et un store de lecture (Elasticsearch/base analytique) pour les requêtes et le reporting. Sharder par compte si un nœud ne suffit plus.
 
-### Passage à l'échelle & exploitation (type AWS)
+**Réponse :**
+
+- Une base relationnelle **ACID** (PostgreSQL) pour le grand livre et les soldes.
+- Redis pour l'idempotence et le cache, Kafka pour les événements, un store de lecture pour les requêtes et rapports.
+- Sharder par compte si un nœud ne suffit pas.
+
+### Passage à l'échelle et exploitation cloud
 
 #### R15. Votre API reçoit 100 000 requêtes par minute. Comment la faire passer à l'échelle ? {#api-receives-100-000-requests}
-**Réponse :** Soit ≈ 1 700 req/s : modeste. Instances sans état derrière un load balancer avec autoscaling, pool de connexions dimensionné selon la BD, cache (CDN, Redis), réplicas de lecture, travail asynchrone par files, rate limiting, et tests de charge pour trouver le premier goulot (souvent la base). Passer à l'horizontal après avoir corrigé les requêtes chaudes.
+
+**Réponse :**
+
+Cela fait environ 1 700 req/s : modeste.
+
+- Instances stateless derrière un load balancer, autoscaling.
+- Pool de connexions dimensionné pour la base.
+- Cache (CDN, Redis), réplicas en lecture.
+- Files pour le travail lent, rate limiting.
+- Test de charge pour trouver le premier goulot (souvent la base), et corriger les requêtes lentes avant d'ajouter des machines.
 
 #### R16. Des utilisateurs abusent de votre API. Comment implémenter le rate limiting ? {#users-abusing-api-implement-rate}
-**Réponse :** À la périphérie (API gateway/WAF/CDN) et dans l'application : token bucket ou fenêtre glissante par clé API/utilisateur/IP, compteurs dans Redis (`INCR` atomique + TTL ou script Lua), réponse `429` avec `Retry-After`, limites par niveau d'abonnement, plus détection de bots/abus et blocage des récidivistes.
+
+**Réponse :**
+
+- À la bordure (gateway, WAF, CDN) et dans l'application.
+- Token bucket ou fenêtre glissante par clé d'API, utilisateur ou IP.
+- Compteurs dans Redis, atomiques.
+- Renvoyer `429` avec `Retry-After` ; limites par offre ; bloquer les récidivistes.
 
 #### R17. Votre cache Redis tombe de façon inattendue. Comment l'application doit-elle se comporter ? {#redis-cache-crashes-unexpectedly-application}
-**Réponse :** Dégrader proprement : traiter le cache comme optionnel, se replier sur la base avec timeouts et circuit breaker, protéger la BD d'un stampede (coalescence des requêtes, TTL avec jitter, rate limit), et garder l'appli fonctionnelle avec plus de latence. Utiliser réplication/Sentinel/Cluster pour la disponibilité et réchauffer le cache après la reprise.
+
+**Réponse :**
+
+- Le cache est optionnel : se replier sur la base, avec timeouts et circuit breaker.
+- Protéger la base contre la ruée (une seule requête recharge une clé, TTL avec jitter, rate limit).
+- Accepter une latence plus élevée.
+- Utiliser la réplication Redis, Sentinel ou Cluster, et préchauffer le cache après le rétablissement.
 
 #### R18. Un déploiement augmente la latence. Comment trouver la cause et revenir en arrière sans risque ? {#deployment-causes-increased-latency-identify}
-**Réponse :** Corréler le changement de latence avec l'heure du déploiement (dashboards, traces, taux d'erreur, saturation) ; comparer la release (code, config, dépendances, migrations BD). Revenir vite à l'image/ReplicaSet précédent (`kubectl rollout undo`) si le SLO est menacé, en vérifiant d'abord que les migrations BD sont rétrocompatibles. Prévenir avec canary/blue-green et rollback automatique en cas de violation du SLO.
 
-### Plateforme de prise de rendez-vous médicaux
+**Réponse :**
+
+- Faire correspondre le changement de latence avec l'heure du déploiement (tableaux de bord, traces, erreurs, saturation).
+- Comparer la version : code, configuration, dépendances, migrations de base.
+- Si le SLO est menacé, revenir d'abord en arrière (`kubectl rollout undo`), après avoir vérifié que les migrations sont rétrocompatibles.
+- Prévenir avec du canary ou blue-green et un rollback automatique.
+
+### Plateforme de réservation médicale
 
 #### R19. Des patients cherchent « dermatologue près de chez moi, première disponibilité ». Comment servir cela à l'échelle ? {#patients-search-dermatologist-near-earliest}
-**Réponse :** Séparez la recherche de la réservation. Les praticiens vont dans un **index de recherche** (OpenSearch/Elasticsearch) avec point géographique, spécialité, langues, secteur/conventionnement et un **prochain créneau disponible** précalculé. Ce champ est mis à jour à partir des événements de réservation et d'agenda (Kafka) et réparé par un job de recalcul périodique. La recherche est cohérente à terme et mise en cache brièvement ; les créneaux détaillés d'un praticien viennent du service de disponibilités ; la réservation elle-même revérifie en base ([Persistence Q28](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)). Les lectures dépassent les écritures de plusieurs ordres de grandeur, donc faites passer les lectures à l'échelle (réplicas, cache) et gardez le chemin d'écriture petit et fortement cohérent. Voir aussi [Q46](system-design.md#design-doctor-appointment-booking-system).
+
+**Réponse :**
+
+Séparer la recherche de la réservation.
+
+- Un **index de recherche** avec lieu, spécialité, langues, secteur et un **prochain créneau libre** précalculé.
+- Ce champ est mis à jour par les événements de réservation (Kafka) et réparé par un recalcul périodique.
+- La recherche est cohérente à terme et brièvement mise en cache.
+- La réservation revérifie en base ([Persistance Q44](persistence-sql-postgres.md#prevent-two-concurrent-requests-booking)).
+- Les lectures dépassent de loin les écritures : passer les lectures à l'échelle, garder le chemin d'écriture petit et fortement cohérent.
+
+Voir aussi [Q94](#design-doctor-appointment-booking-system).
+
+- Les créneaux détaillés d'un praticien viennent du service de disponibilités.
 
 #### R20. Concevez des rappels SMS et e-mail envoyés 24 h et 2 h avant des millions de rendez-vous. {#design-sms-email-reminders-sent}
-**Réponse :** Stockez les rappels à envoyer dans une table `(appointment_id, type, send_at, status)` avec une clé unique sur `(appointment_id, type)` et un index sur `send_at`. Les workers réservent des lots avec `SELECT … WHERE send_at <= now() AND status = 'PENDING' FOR UPDATE SKIP LOCKED LIMIT 500`, pour que de nombreux workers tournent sans double réservation. Au moment de l'envoi, **relisez le rendez-vous** : un rendez-vous annulé ou déplacé ne doit pas déclencher de rappel. Envoyez via une abstraction de fournisseur avec bascule, limites de débit par fournisseur et clé d'idempotence du fournisseur ; respectez le fuseau horaire du patient, les heures de silence et le désabonnement. Marquez `SENT`, réessayez avec backoff en cas d'échec et passez en état dead-letter après N essais. Métriques : le retard entre `send_at` et l'envoi réel, et le taux d'échec par fournisseur. Voir [Q44](system-design.md#design-notification-system-email-sms) et [Messaging Q39](messaging-rabbitmq-kafka.md#consumer-sends-appointment-reminder-sms).
+
+**Réponse :**
+
+- Une table `(appointment_id, type, send_at, status)`, unique sur `(appointment_id, type)`, indexée sur `send_at`.
+- Les workers prennent des lots : `SELECT … WHERE send_at <= now() AND status = 'PENDING' FOR UPDATE SKIP LOCKED LIMIT 500`.
+- **Relire le rendez-vous** avant d'envoyer : rien pour ceux qui sont annulés.
+- Fournisseur de secours, limites de débit, clé d'idempotence ; respecter fuseau horaire, heures calmes, désabonnement.
+- Marquer `SENT`, réessayer avec backoff, puis dead-letter.
+- Mesurer le retard après `send_at` et le taux d'échec par fournisseur.
+
+Voir [Q83](#design-notification-system-email-sms) et [Messaging Q39](messaging-rabbitmq-kafka.md#consumer-sends-appointment-reminder-sms).
 
 #### R21. Comment permettre à un praticien de partager un document médical avec un patient en toute sécurité ? {#let-practitioner-share-medical-document}
-**Réponse :** Le fichier téléversé va dans un stockage objet situé dans une région certifiée pour les données de santé, chiffré avec des clés de données par document enveloppées par un KMS (chiffrement d'enveloppe), après une analyse antivirus. Les métadonnées et la liste d'accès (`document_id`, propriétaire, patient, consentement) sont en base. Un téléchargement vérifie d'abord l'autorisation côté serveur (le demandeur est ce patient ou un praticien autorisé, ce qui évite l'IDOR, voir [Security Q12](security.md#idor-broken-object-level-authorization)), puis renvoie une **URL présignée de courte durée**. Journalisez chaque accès dans une piste d'audit en ajout seul, appliquez des règles de rétention et permettez la révocation. Pour le niveau de protection le plus élevé, utilisez le chiffrement de bout en bout ([Security Q20](security.md#end-end-encryption-patientpractitioner-messages)), au prix de fonctionnalités côté serveur.
+
+**Réponse :**
+
+- Envoyer vers un stockage objet dans une région certifiée pour les données de santé, après analyse antivirus.
+- **Chiffrement par enveloppe** : chaque document a sa propre clé, elle-même chiffrée par un service de gestion de clés (**KMS**).
+- Métadonnées et liste d'accès dans la base.
+- Un téléchargement vérifie d'abord les droits côté serveur (contre l'**IDOR**, lire l'objet d'un autre en changeant un identifiant, voir [Sécurité Q12](security.md#idor-broken-object-level-authorization)), puis renvoie une **URL signée de courte durée**.
+- Journal d'audit en ajout seul, règles de conservation, révocation.
+- Option la plus forte : chiffrement de bout en bout ([Sécurité Q20](security.md#end-end-encryption-patientpractitioner-messages)), qui limite les fonctions serveur.
+
+- Conserver le consentement du patient avec la liste d'accès.
 
 #### R22. Concevez la téléconsultation (vidéo entre un patient et un praticien). {#design-teleconsultation-video-patient-practitioner}
-**Réponse :** Utilisez **WebRTC** : les navigateurs échangent le média directement (chiffré DTLS-SRTP), avec un service de **signalisation** (WebSocket) pour échanger offres, réponses et candidats ICE, **STUN** pour découvrir les adresses publiques et des relais **TURN** pour les réseaux qui bloquent le pair-à-pair (pare-feux d'entreprise, environ 10–20 % des appels). Au-delà de deux participants, ajoutez un SFU. L'appel est lié au rendez-vous : une salle d'attente, un jeton de salle de courte durée délivré uniquement aux deux participants, et pas d'enregistrement par défaut. Surveillez la qualité des appels (perte de paquets, gigue, échecs d'établissement par navigateur) et proposez un repli par téléphone. La difficulté est la fiabilité à travers les réseaux et les appareils, pas l'échelle brute.
+
+**Réponse :**
+
+- **WebRTC** : les navigateurs échangent directement audio et vidéo chiffrés.
+- Un service de **signalisation** (WebSocket) échange les informations de connexion.
+- **STUN** trouve les adresses publiques ; **TURN** relaie pour les réseaux qui bloquent les connexions directes (environ 10 à 20 % des appels).
+- À plus de deux : un serveur média qui retransmet les flux (**SFU**).
+- Salle d'attente, jeton de courte durée pour les deux participants seulement, pas d'enregistrement par défaut.
+- Surveiller la qualité des appels, proposer un repli téléphonique. La difficulté est la fiabilité, pas l'échelle.
+
+- Les flux sont chiffrés en DTLS-SRTP ; la signalisation transporte l'offre, la réponse et les candidats ICE (chemins réseau possibles).
 
 ### Autres exercices de conception
 
 #### R29. Concevoir un tunnel de paiement e-commerce (checkout). {#design-ecommerce-checkout}
-**Réponse :** Exigences : ajout au panier, contrôle prix/stock, paiement, confirmation ; jamais de survente, jamais de double débit. Flux : un **service panier** (Redis/BD), puis le checkout crée une **commande `PENDING`** avec une **clé d'idempotence** ; **réserver le stock** avec un TTL court (décrément par mise à jour conditionnelle/`SELECT … FOR UPDATE` ou compteur Redis réconcilié en base) ; appeler le **prestataire de paiement** (débit idempotent, webhook pour le résultat asynchrone) ; en cas de succès passer en `PAID` et émettre `OrderPaid` (via outbox) pour la logistique, l'e-mail et l'analytique ; en cas d'échec/timeout, **libérer la réservation** (compensation de saga, job d'expiration). Orchestrer en saga (commande → stock → paiement). Mise à l'échelle : cache des lectures du catalogue, files pour le travail post-paiement, pics de soldes gérés par une salle d'attente et des rate limits. Pièges : prix modifié entre panier et paiement (stocker un instantané du prix), double-clics (idempotence), réconciliation avec le PSP par polling quand des webhooks se perdent.
+
+**Réponse :**
+
+**But :** ne jamais survendre, ne jamais débiter deux fois.
+
+1. Le service panier garde les articles.
+2. Le paiement crée une commande `PENDING` avec une clé d'idempotence.
+3. Réserver le stock avec une expiration courte (update conditionnel ou `SELECT … FOR UPDATE`).
+4. Débiter via le prestataire de paiement (idempotent, résultat par webhook).
+5. Succès : marquer `PAID`, émettre `OrderPaid` par outbox. Échec ou timeout : libérer le stock (compensation de saga).
+
+**Pièges :** stocker le prix au moment de l'achat, gérer les doubles clics, interroger le prestataire quand un webhook se perd. Salle d'attente et limites de débit pour les ventes flash.
+
+**Échelle :** mettre en cache les lectures du catalogue, mettre en file le travail après paiement (e-mail, analytique), et orchestrer commande → stock → paiement en saga.
 
 #### R30. Concevoir une application de VTC : comment trouver les chauffeurs proches avec un très haut débit de requêtes (type Uber) ? {#design-ride-hailing-nearby-drivers}
-**Réponse :** Les chauffeurs envoient leur position toutes les quelques secondes, les passagers demandent « chauffeurs près de moi ». Pas de table relationnelle par ping. Garder les **positions vivantes en mémoire** (Redis `GEOADD`/`GEOSEARCH`, ou un index géospatial en mémoire) partitionnées par **cellule géographique** (geohash, S2 ou hexagones H3) : une requête lit la cellule du passager et ses voisines, puis filtre par distance et statut. Les mises à jour de position passent par une couche **gateway/WebSocket ou MQTT** vers un flux (Kafka) qui met à jour l'index et persiste un historique échantillonné de façon asynchrone. Le **service de matching** classe les candidats (ETA via un service de routage, note, type de course) et utilise une étape **offre/acceptation** atomique (un chauffeur ne détient qu'une offre à la fois, avec timeout et ré-attribution). À ~1M rps : sharding par ville/cellule, cache des cellules chaudes, réplicas pour les lectures, push plutôt que polling, et dégradation gracieuse (cellules plus grossières, positions périmées de quelques secondes). La cohérence d'une *course* est forte (un seul propriétaire/ligne en base) ; la carte est à cohérence éventuelle.
+
+**Réponse :**
+
+- Garder les **positions en direct en mémoire** (Redis `GEOADD`/`GEOSEARCH`), shardées par **case de carte** (geohash, S2, hexagones H3). Une recherche lit la case du passager et ses voisines.
+- Les positions arrivent par WebSocket ou MQTT dans Kafka ; l'historique est enregistré en asynchrone.
+- L'**appariement** classe les chauffeurs (temps d'arrivée, note) et fait une offre atomique : une offre par chauffeur, avec un délai.
+- À très haut débit : sharder par ville, mettre en cache les cases chargées, pousser au lieu d'interroger, accepter des positions vieilles de quelques secondes.
+- Une *course* est fortement cohérente ; la carte non.
+
+- En surcharge, dégrader en douceur : cases plus grandes, positions un peu plus anciennes.
 
 #### R31. Concevoir Google Docs (édition collaborative en temps réel). {#design-google-docs-collaborative-editing}
-**Réponse :** La difficulté est l'**édition concurrente du même document**. Les clients se connectent en **WebSocket** à un serveur de collaboration qui possède la session du document (router tous les utilisateurs d'un même document vers le même nœud, par hachage cohérent/routage sticky). Les conflits se résolvent par **Operational Transformation (OT)** (un serveur central ordonne les opérations et transforme les concurrentes, comme Google Docs) ou par **CRDT** (les opérations commutent, les réplicas convergent sans ordre central ; adapté au hors-ligne). Persister un **journal d'opérations en ajout seul** plus des **instantanés** périodiques : charger = dernier instantané + opérations récentes, et historique/annulation viennent gratuitement. Aussi : présence/curseurs (éphémères, via pub/sub), permissions et partage (ACL), sauvegarde automatique, tampon hors-ligne et reconnexion avec la dernière version connue, stockage en base/stockage objet. On met à l'échelle en shardant les documents ; un document a un nombre borné d'éditeurs, donc le nœud par document n'est pas le goulot.
+
+**Réponse :**
+
+La difficulté : plusieurs personnes modifient le même texte.
+
+- **WebSocket** vers un serveur qui détient la session du document (router tous les éditeurs d'un document vers lui).
+- Fusionner les modifications avec **OT** (operational transformation : un serveur ordonne et ajuste les opérations) ou des **CRDT** (les opérations fusionnent dans n'importe quel ordre, bon hors ligne).
+- Sauvegarder un **journal d'opérations en ajout seul** plus des **instantanés** : charger = dernier instantané + opérations récentes ; historique et annulation sont offerts.
+- Curseurs et présence par pub/sub ; permissions ; tampon hors ligne et reconnexion.
+- Sharder par document.
 
 #### R32. Concevoir une bourse (moteur d'appariement d'ordres). {#design-stock-exchange}
-**Réponse :** Exigence centrale : un appariement **déterministe, à faible latence et strictement ordonné**, sans transaction perdue ni dupliquée. Les ordres arrivent par des gateways (validation, contrôles de risque) vers un **séquenceur** qui attribue un numéro de séquence global croissant et l'écrit dans un **journal d'événements** durable. Un **moteur d'appariement mono-thread par instrument** (sans verrous ; priorité prix-temps) tient un **carnet d'ordres** (côtés achat/vente, niveaux de prix en structures triées avec files FIFO), apparie les ordres entrants et émet les exécutions. Comme l'appariement est une fonction pure du journal ordonné, on obtient **réplication et reprise par rejeu du journal** (standby chaud appliquant le même flux). Des diffuseurs de données de marché propagent les mises à jour du carnet et des transactions (multicast/flux basse latence) ; le post-marché (compensation, règlement, audit) consomme le journal de façon asynchrone. Mise à l'échelle par **sharding par instrument** ; chemin critique en mémoire, en évitant pauses GC et sauts réseau, et tout idempotent et auditable.
+
+**Réponse :**
+
+**But :** appariement strictement ordonné, très rapide, rien de perdu ni doublé.
+
+- Des passerelles valident les ordres et contrôlent le risque.
+- Un **séquenceur** numérote chaque ordre et l'écrit dans un journal durable.
+- Un **moteur d'appariement mono-thread par titre** tient le **carnet d'ordres** (files d'achat et de vente par prix puis heure) et émet les transactions.
+- Même entrée, même sortie : un secours rejoue le journal pour prendre le relais.
+- Les données de marché sont diffusées ; règlement et audit lisent le journal ensuite.
+- Sharder par titre ; garder le chemin rapide en mémoire.
+
+- Sur le chemin rapide, éviter les pauses du ramasse-miettes et les sauts réseau ; rendre chaque étape idempotente et auditable.
 
 #### R33. Concevoir un service de stockage objet comme AWS S3. {#design-aws-s3-object-storage}
-**Réponse :** API : `PUT/GET/DELETE` sur `bucket/clé`, listing par préfixe, upload multipart, durabilité de 11 neuf. Séparer un **service de métadonnées** (bucket/clé → ID d'objet, taille, version, ACL, emplacement des chunks ; stockage partitionné et fortement cohérent, partitionné par hash de la clé et répliqué par consensus) et une **couche de données** (octets des objets). Les gros objets sont découpés en **chunks** écrits sur plusieurs nœuds de stockage ; la durabilité vient de la **réplication** (3 copies sur des racks/AZ différents) ou de l'**erasure coding** (ex. 8+4 : moins cher par octet, plus de CPU/latence), plus des checksums vérifiés en lecture et du **scrubbing/réparation** en arrière-plan. Écriture : streamer les chunks, écrire sur N nœuds, valider les métadonnées en dernier (visibilité atomique), répondre après le quorum. Lecture : consulter les métadonnées, récupérer les chunks en parallèle (requêtes par plage supportées). Aussi : versioning, tiering de cycle de vie vers le stockage froid, ramasse-miettes des chunks orphelins, placement multi-AZ, et rate limiting par bucket/préfixe pour éviter les partitions chaudes.
+
+**Réponse :**
+
+API : `PUT/GET/DELETE bucket/clé`, listage par préfixe, envoi en plusieurs parties.
+
+- Un **service de métadonnées** (clé → taille, version, droits, emplacement des morceaux), shardé et répliqué par consensus.
+- Une **couche de données** : les objets découpés en blocs sur des nœuds de stockage.
+- Durabilité : 3 copies dans des zones différentes, ou **erasure coding** (des morceaux de parité reconstruisent les perdus, moins cher), sommes de contrôle et réparation en fond.
+- Écrire les blocs d'abord, les métadonnées en dernier, pour que l'objet apparaisse d'un coup.
+- Aussi : versionnement, déplacement des vieilles données vers un stockage froid, suppression des blocs orphelins.
+
+- Viser environ 11 neuf de durabilité ; l'erasure coding (par exemple 8+4) échange du CPU contre de l'espace.
+- Confirmer une écriture après un quorum de nœuds, gérer les lectures par plage, limiter les préfixes chauds.
 
 #### R34. Concevoir un réseau social de type Bluesky (décentralisé, flux personnalisés). {#design-bluesky-decentralised-social-feed}
-**Réponse :** L'AT Protocol de Bluesky sépare les responsabilités : les données de chaque utilisateur vivent dans un **dépôt** signé et adressé par contenu sur un **PDS** (Personal Data Server), les identités sont des DID portables, un **relay** agrège toutes les mises à jour de dépôts dans un flux d'événements (**firehose**), et les **AppViews** (l'application Bluesky) le consomment pour construire index, timelines, recherche et compteurs. Les **générateurs de flux** personnalisés sont des services indépendants qui s'abonnent au firehose et renvoient une liste classée d'URI de posts. Points de conception : un **flux d'événements en journal** (type Kafka) alimentant des vues matérialisées ; un **fan-out** hybride (timelines précalculées pour les comptes normaux, lecture à la demande pour les très gros comptes) ; cohérence à terme entre composants ; la modération comme couche séparée de **labelers** ; médias en stockage blob avec CDN. À retenir : traiter le firehose comme source de vérité et en dériver tout le reste, pour ajouter de nouveaux flux/produits sans toucher au cœur.
+
+**Réponse :**
+
+- Les données de chaque utilisateur sont un dépôt signé sur un **PDS** (serveur de données personnel) ; les identités sont portables.
+- Un **relais** fusionne tous les changements en un flux d'événements (le **firehose**).
+- Des **AppViews** le consomment pour construire fils, recherche et compteurs.
+- Des **générateurs de fils** indépendants renvoient des listes de posts classées.
+- Fan-out hybride, cohérence à terme, modération en couche d'étiquetage séparée, médias derrière un CDN.
+- À retenir : le flux d'événements est la vérité ; tout le reste en dérive.
 
 #### R35. Concevoir Reddit (communautés, posts, votes, flux classés, arbres de commentaires). {#design-reddit}
-**Réponse :** Entités : utilisateurs, subreddits, posts, commentaires (un **arbre**), votes. Les **votes** sont un chemin à forte écriture et mises à jour minuscules : les accepter dans un store rapide (Redis/Kafka), agréger les compteurs de façon asynchrone puis persister ; le vote d'un utilisateur est une ligne/clé unique `(user, item)` pour l'idempotence. **Classement** : *hot* (le score décroît avec l'âge : log des votes plus le temps), *top*, *new*, *controversial*, calculés périodiquement par subreddit et mis en cache en listes triées (sorted sets Redis), car recalculer à chaque lecture coûterait trop. **Commentaires** : stockés avec `parent_id` (liste d'adjacence) et un chemin matérialisé ou des ensembles imbriqués pour lire efficacement un sous-arbre ; charger d'abord le premier niveau et les meilleures branches, le reste à la demande (« charger plus »). **Flux** : pour la page d'accueil, lire les subreddits suivis et fusionner les listes classées (fan-out à la lecture, avec cache), car les abonnements par utilisateur sont bornés mais les subreddits énormes. Ajouter la recherche (Elasticsearch), des files de modération, du rate limiting et un CDN pour le trafic statique/anonyme, qui domine les lectures.
+
+**Réponse :**
+
+- **Votes** : beaucoup de petites écritures. Les accepter dans Redis ou Kafka, agréger ensuite ; une ligne `(utilisateur, élément)` rend le vote idempotent.
+- **Classement** (hot, top, new) : calculé périodiquement par communauté et mis en cache dans des sorted sets.
+- **Commentaires** : un arbre (`parent_id` plus un chemin) ; charger les meilleures branches d'abord.
+- **Fil d'accueil** : fan-out à la lecture sur les communautés suivies, mis en cache.
+- Moteur de recherche, files de modération, limites de débit, CDN pour les lecteurs anonymes.
 
 #### R36. Concevoir Spotify (streaming musical et playlists). {#design-spotify-music-streaming}
-**Réponse :** Séparer le **catalogue/métadonnées** (artistes, albums, titres, playlists : relationnel/NoSQL + index de recherche) de la **diffusion audio** (la partie lourde). Les fichiers audio sont encodés à plusieurs débits et découpés en petits **segments** dans un stockage objet, servis par un **CDN** avec débit adaptatif et préchargement/cache agressif côté client pour que la lecture démarre instantanément et survive aux changements de réseau ; les droits/DRM sont vérifiés via un token. Le **service de lecture** émet des URL signées ; les **playlists** sont des listes ordonnées par utilisateur (peu d'écritures, beaucoup de lectures → cache). Les **recommandations** (Discover Weekly) sont calculées hors ligne en batch (filtrage collaboratif/embeddings sur les événements d'écoute) et stockées par utilisateur. Les **événements d'écoute** passent par Kafka vers l'analytique et le calcul des royalties (qui doit être exact et idempotent). Aussi recherche/autocomplétion, téléchargements hors ligne avec stockage local chiffré, licences régionales. Chemins critiques : taux de hit du CDN, cache des métadonnées, latence de démarrage.
+
+**Réponse :**
+
+- **Catalogue** (artistes, titres, playlists) avec index de recherche, séparé de la **diffusion audio**.
+- Audio en plusieurs qualités, découpé en petits **segments** en stockage objet, servi par CDN, préchargé par l'application.
+- URL signées et contrôle des licences.
+- Recommandations calculées hors ligne en batch.
+- Les écoutes passent par Kafka vers l'analytique et les redevances (qui doivent être exactes).
+- Surveiller le taux de succès du CDN et le délai avant lecture.
+
+- Aussi : débit adaptatif, téléchargements hors ligne chiffrés, licences par pays et saisie semi-automatique.
 
 #### R37. Concevoir Tinder (swipe géolocalisé et matching). {#design-tinder-matching-app}
-**Réponse :** Flux principaux : **fil de recommandations** (candidats proches correspondant aux préférences), **swipe** (like/pass), **match** (like mutuel), **chat**. Génération de candidats : indexer les utilisateurs par **cellule géographique** (geohash/H3) plus des filtres (âge, genre, distance) dans un store géospatial (requête geo Elasticsearch ou Redis geo) ; précalculer et mettre en cache un **lot de candidats par utilisateur** (ex. 100), rechargé en arrière-plan, en excluant ceux déjà swipés. Les **swipes** sont très écriture-intensifs : les enregistrer dans un store rapide (Cassandra/DynamoDB/Redis, clé = `(swiper, cible)`) et, sur un like, **vérifier le swipe inverse** : un hit crée un match de façon atomique et émet `MatchCreated` (notification push + salon de chat). Classer les candidats (activité, désirabilité, distance) hors/en ligne, sans réafficher. Les besoins de cohérence sont modestes (un match tardif est acceptable) mais la création du match doit être **idempotente et unique**. Ajouter médias sur CDN, détection d'abus/faux profils et rate limits sur les swipes.
+
+**Réponse :**
+
+- Flux : candidats → swipe → match → chat.
+- Trouver les candidats par **case de carte** plus des filtres ; préparer un lot de 100 par utilisateur en excluant ceux déjà vus.
+- Les swipes sont très écrivants : un store clé-valeur indexé par `(swipeur, cible)`.
+- Sur un like, vérifier le like inverse : s'il existe, créer le match **une seule fois** (atomique) et émettre `MatchCreated`.
+- CDN pour les photos, détection de faux profils, limites de swipes.
 
 #### R38. Comment concevoir les métadonnées et les vues d'un YouTube sur MySQL ? {#design-youtube-on-mysql}
-**Réponse :** MySQL convient pour les **métadonnées** (utilisateurs, vidéos, chaînes, commentaires) si on conçoit autour de ses limites ; les octets vidéo sont en stockage objet + CDN, pas dans la base. Mise à l'échelle par étapes : **index et réglage de requêtes**, puis **réplicas de lecture** pour le trafic majoritairement en lecture (retard de réplication accepté, lecture de ses propres écritures via le primaire pour l'auteur), un **cache** (Redis/Memcached) devant pour les pages vidéo chaudes, puis **sharding** par `video_id`/`user_id` (Vitess est la réponse classique : il masque le sharding, mutualise les connexions et gère le resharding). Les compteurs (vues, likes) ne peuvent pas être un `UPDATE views = views + 1` par vue : tamponner dans Redis/Kafka et vider des agrégats par lots ; compteurs temps réel approximatifs, exacts plus tard. Commentaires : table séparée shardée par `video_id`, paginée en keyset. Éviter les jointures inter-shards par dénormalisation, et déporter recherche/recommandations vers des systèmes dédiés (Elasticsearch, ML hors ligne).
+
+**Réponse :**
+
+MySQL garde les **métadonnées** ; les fichiers vidéo vont dans le stockage objet et le CDN. Grandir par étapes :
+
+1. Index et optimisation des requêtes.
+2. Réplicas en lecture (l'auteur lit sur le primaire).
+3. Un cache pour les pages des vidéos populaires.
+4. Sharding par `video_id` ou `user_id` (**Vitess** le masque à l'application).
+
+Ne jamais faire `UPDATE views = views + 1` à chaque vue : tamponner dans Redis ou Kafka et écrire par lots. Paginer les commentaires par keyset. Déplacer ailleurs recherche et recommandations.
 
 #### R39. Comment concevoir une plateforme serverless/de fonctions traitant ~11,5 M d'appels par seconde (type Meta) ? {#design-meta-serverless-11m-calls-per-second}
-**Réponse :** La leçon de ces plateformes (ex. XFaaS de Meta) : le vrai problème est **l'utilisation efficace sous une charge variable et hétérogène**, pas seulement l'échelle. Conception : les fonctions sont soumises à une **file durable** (modèle asynchrone d'abord) ; un **ordonnanceur** décide *où et quand* les exécuter selon priorité, échéances et **placement conscient des ressources**, en différant le travail non urgent pour lisser les pics (« time-shifting ») ; les workers sont **préchauffés et partagés entre fonctions** (un pool universel où le code des fonctions est mis en cache/chargé à la demande, pour réduire les cold starts) ; il est **conscient des régions**, tirant le travail vers les régions disposant de capacité ; **contre-pression/quotas** protègent les services en aval (rate limits par fonction/équipe, circuit breaking sur les erreurs des appelés). Fiabilité : exécution au moins une fois avec fonctions idempotentes, retries avec backoff, files de lettres mortes. Observabilité par fonction (latence, taux de cold start, âge de la file). Compromis clé : meilleure utilisation contre latence, résolu en séparant le travail critique en latence du travail tolérant au délai.
+
+**Réponse :**
+
+La difficulté est de bien utiliser les machines avec une charge en pics et mélangée.
+
+- Les appels vont d'abord dans une **file durable**.
+- Un **ordonnanceur** décide où et quand (priorité, échéance, ressources) et diffère le travail non urgent pour aplanir les pics.
+- Les workers sont préchauffés et partagés, pour réduire les **démarrages à froid** (le délai de lancement d'une nouvelle instance).
+- Le travail se déplace vers les régions qui ont de la réserve.
+- Quotas et backpressure protègent les services en aval.
+- Exécution au moins une fois, fonctions idempotentes, retries, dead-letter queues.
+- Compromis : utilisation contre latence, donc séparer l'urgent du différable.
+
+- Exemple réel : la plateforme XFaaS de Meta.
 
 #### R40. Concevoir un système de service de LLM de type ChatGPT. {#design-llm-serving-chatgpt-style}
-**Réponse :** Besoins : chat multi-tours, streaming de tokens, nombreux utilisateurs simultanés, GPU coûteux. **Front** : API gateway avec authentification, rate limits/quotas par utilisateur et par offre, et **streaming via SSE/WebSocket**. Le **service de conversation** stocke l'historique (base + cache) et construit le prompt (prompt système + historique tronqué/résumé dans la fenêtre de contexte). **Couche d'inférence** : des workers GPU exécutant le modèle avec du **continuous batching** (ajout/retrait de requêtes dans un lot en cours à chaque étape de décodage), réutilisation du **KV-cache** (prefix caching pour les prompts système partagés), parallélisme tensoriel/pipeline pour les grands modèles, et quantification pour tenir en mémoire. Un **ordonnanceur/routeur** met les requêtes en file, priorise par offre et route vers un modèle/réplica disposant de capacité, avec **contrôle d'admission** et réponses « occupé » gracieuses. Métriques de latence : time-to-first-token et tokens/seconde. Ajouter des filtres de sécurité (modération entrée/sortie), l'observabilité (tokens, coût par requête), l'autoscaling sur la profondeur de file/l'utilisation GPU, le failover multi-régions, et des retries idempotents qui ne facturent pas deux fois.
+
+**Réponse :**
+
+- **Entrée :** gateway avec authentification et quotas ; les réponses sont **diffusées au fil de l'eau** (SSE ou WebSocket).
+- **Service de conversation :** garde l'historique et construit le prompt qui tient dans la fenêtre de contexte du modèle.
+- **Inférence :** des workers GPU avec **continuous batching** (les requêtes entrent et sortent d'un lot en cours), réutilisation du **KV cache** (travail déjà fait sur le même début de prompt), parallélisme et **quantification** (nombres plus petits) pour tenir en mémoire.
+- **Ordonnanceur :** files par offre, refus poli quand c'est plein.
+- **Surveiller :** délai du premier token, tokens par seconde, coût par requête.
+- Filtres de sécurité, autoscaling sur la profondeur de file, retries qui ne facturent pas deux fois.
+
+- Mettre en cache le prompt système commun (**prefix caching**) et prévoir un failover vers une autre région.
 
 #### R41. Concevoir une plateforme de livraison type Glovo, avec l'appariement des coursiers en cas de forte concurrence pour les commandes. {#design-glovo-delivery-platform-courier-matching}
-**Réponse :** Services : **catalogue/commerçants**, **commandes**, **dispatch/matching**, **position des coursiers**, **paiements**, **notifications**, **ETA/routage**. Flux d'événements sur Kafka : `OrderCreated` → `OrderAccepted` (commerçant) → `CourierAssigned` → `PickedUp` → `OrderDelivered`, chaque service possédant son état avec outbox + consommateurs idempotents ; paiement/remboursement par saga avec compensation. **Géospatial** : positions des coursiers dans Redis geo/cellules H3 (mises à jour fréquentes via WebSocket/MQTT), recherche de commerçants par index géo ; **ETA** via un service de routage plus le temps de préparation, mis en cache par cellule. **Temps réel** : suivi vers le client par WebSocket/SSE. **Matching** : présélectionner des coursiers par distance/ETA/charge, puis faire une **offre atomique** : assigner par écriture conditionnelle ou verrou Redis/`SET NX` sur coursier et commande, de sorte qu'un coursier n'ait qu'une offre active et qu'une commande n'ait qu'un gagnant ; les offres expirent (ex. 15 s) et sont ré-attribuées au candidat suivant ; utiliser une **fenêtre de batching** (apparier plusieurs commandes à plusieurs coursiers ensemble) pour éviter le biais du premier arrivé quand des milliers se disputent. Résilience : circuit breakers autour du routage/paiement, clés d'idempotence à la création de commande, dégradation gracieuse (ETA à vol d'oiseau en secours).
+
+**Réponse :**
+
+- **Services :** commerçants, commandes, appariement, position des coursiers, paiements, notifications, estimation d'arrivée.
+- **Événements** sur Kafka : créée → acceptée → coursier assigné → récupérée → livrée, avec outbox et consommateurs idempotents ; paiements en saga.
+- **Positions :** cases de carte dans Redis ; suivi en direct par WebSocket ou SSE.
+- **Appariement :** rassembler commandes et coursiers pendant une courte **fenêtre**, puis affecter ensemble (plus équitable que premier arrivé, premier servi) ; rendre chaque offre atomique (une offre par coursier, un coursier par commande), l'expirer après environ 15 s.
+- Circuit breakers sur l'itinéraire et les paiements ; repli sur une estimation à vol d'oiseau.
 
 #### R42. Concevoir un système qui traite des milliards d'enregistrements. {#design-system-processing-billions-of-records}
-**Réponse :** Penser **débit, partitionnement et reprise sur panne**. Choisir batch ou flux : **batch** (Spark/Flink batch, data lake Parquet sur stockage objet, orchestré par Airflow) pour les gros traitements périodiques ; **flux** (Kafka + Flink/Kafka Streams) pour les flux continus. Conception clé : **partitionner** les données (par clé/date) pour que le travail soit parallèle et chaque partition indépendante ; rendre chaque tâche **idempotente et avec checkpoints** pour que retries et redémarrages ne dupliquent ni ne perdent de résultats ; traiter de façon **incrémentale** (seulement les données nouvelles/modifiées via CDC ou watermarks) plutôt que de tout rescanner ; **formats colonnes** et predicate pushdown ; éviter shuffles et skew (saler les clés chaudes) ; écrire les résultats en masse (pas ligne à ligne), avec un **chemin de lettres mortes** pour les enregistrements invalides. Exploiter avec des métriques (débit, lag, erreurs), de la contre-pression, et une capacité qui monte en ajoutant des workers. En entretien, demander d'abord le volume, le besoin de latence (heures vs secondes) et la correction attendue (exactly-once ou approximatif).
 
-## 🎤 Quiz oral
+**Réponse :**
 
-Dix questions réparties sur les niveaux. Répondez à chacune **à voix haute en 2–3 minutes**, sans regarder, en structurant : contexte → options → décision → compromis. Ouvrez ensuite la question et notez-vous : **0** vide · **1** définition seule · **2** plus un exemple · **3** plus compromis et piège. Sous 24/30, refaites les points faibles après deux semaines. Les questions et scénarios sont dans les sections ci-dessus.
+Demander d'abord le volume, le délai admis (heures ou secondes) et l'exactitude requise.
 
-1. Q1. Quelles étapes suivez-vous dans un entretien de system design, et comment répartissez-vous les 45 minutes ?
-2. Q3. Un serveur unique manque de CPU et de RAM. Décrivez l'évolution de l'architecture.
-3. Q28. Quel est le piège de l'idempotency key quand un client retente une écriture après un timeout ?
-4. Q13. CAP est cité dans chaque entretien — qu'ajoute PACELC ?
-5. Q14. Fan-out à l'écriture ou à la lecture pour un fil d'actualité — et que casse l'échelle « célébrité » ?
-6. Q16. Comment mettre à jour la base *et* publier un événement sans perdre l'un des deux ?
-7. Q35. Concevez un raccourcisseur d'URL (bit.ly). Couvrez génération d'ID, stockage, redirections et échelle.
-8. Q46. Concevez un système de prise de rendez-vous médicaux (type plateforme de santé), avec prévention des doubles réservations, annulations et pics de charge.
-9. S1. Après un déploiement, toutes les entrées du cache expirent d'un coup et la base s'effondre
-10. S4. Une panne régionale devient mondiale quand le trafic bascule
+- **Batch** (Spark, fichiers Parquet en stockage objet, Airflow) ou **flux** (Kafka + Flink).
+- **Partitionner** pour travailler en parallèle.
+- Chaque tâche **idempotente avec points de reprise** (elle repart où elle s'est arrêtée).
+- Ne traiter que les données **nouvelles ou modifiées**.
+- Formats en colonnes ; éviter de déplacer les données entre nœuds et le **déséquilibre** (une clé bien plus grosse que les autres ; ajouter un suffixe pour la découper).
+- Écrire en masse ; envoyer les mauvais enregistrements vers une dead-letter.
+- Surveiller débit et retard ; grandir en ajoutant des workers.
 
-## 📌 Cheat-sheet
+- Détecter les nouvelles données par CDC ou watermarks, et laisser les requêtes sauter les données inutiles (predicate pushdown).
 
-### Les six problèmes
+## 🧩 Exercices pratiques {#exercises}
 
-> **Point de départ :** (1) nommez le symptôme avant l'outil ; (2) essayez d'abord la solution la moins chère ; (3) chaque outil a un prix ; (4) mesurez, corrigez, mesurez à nouveau.
+Écrivez votre réponse avant d'ouvrir la solution.
 
-- **Trop de lectures** — index → cache → réplicas en lecture. *Attention au cache périmé, aux stampedes et au retard de réplication.*
-- **Trop d'écritures** — batching → asynchrone (file) → sharding. *Le sharding est le dernier recours ; une mauvaise clé crée un shard chaud.*
-- **Mises à jour en direct** — long polling (simple), SSE (serveur → client), WebSocket (dans les deux sens). *Les WebSockets ont un état : prévoir pub/sub, reconnexion et messages manqués.*
-- **Tâches lentes** — renvoyer `202`, mettre le job en file, laisser un pool de workers l'exécuter. *Livraison au moins une fois = jobs idempotents ; DLQ pour les messages empoisonnés.*
-- **Ça va tomber en panne** — timeout + retry avec backoff exponentiel et jitter ; clé d'idempotence ; circuit breaker avec repli. *Réessayer à un seul niveau ; un timeout veut dire « inconnu », pas « échoué ».*
-- **Lectures et écritures se gênent** — CQRS : chemins commande et requête séparés. *Commencer par du code séparé sur une seule BD ; accepter la cohérence à terme ; éviter pour du CRUD simple.*
+### E1. Estimer la charge de la boutique
 
-### Méthode d'entretien et chiffres
+2 M d'utilisateurs par jour voient 20 produits et passent 0,05 commande chacun. Requêtes par seconde en moyenne et en pointe ? Facteur de pointe 5.
 
-> **À retenir d'abord :** (1) demander les exigences fonctionnelles + non fonctionnelles en premier ; (2) suivre la méthode en 7 étapes ; (3) faire des calculs approximatifs avec de vrais chiffres ; (4) ne corriger que le goulot observé ; (5) énoncer ses hypothèses à voix haute.
+<details markdown="1">
+<summary>Solution</summary>
 
-- **Avant de concevoir** — demander les exigences *fonctionnelles* (ce que fait le système) et *non fonctionnelles* (quelle qualité : échelle, latence, disponibilité, coût). *Toujours en premier ; le reste de la conception en découle.*
-- **Méthode** — exigences → estimation → API → modèle de données → HLD → approfondissement → goulots. *Énoncer les hypothèses à voix haute pour que l'interviewer puisse corriger tôt.*
-- **HLD vs LLD** — HLD (conception haut niveau) = les grandes pièces et le flux de données entre elles ; LLD (conception bas niveau) = le détail d'implémentation d'une fonctionnalité. *Ne pas plonger dans le LLD avant d'avoir validé le HLD.*
-- **Back-of-envelope** — calcul approximatif : DAU (utilisateurs actifs par jour) → requêtes/sec (avec multiplicateur de pic) → stockage/bande passante. *Fonder les décisions sur de vrais chiffres, même approximatifs.*
-- **Chiffres à connaître** — 86 400 s/jour ; 1 M req/jour ≈ 12 req/s (1 000 000 / 86 400) ; le pic vaut 2–10× la moyenne. *Exemple : 50 M req/jour ≈ 580 req/s en moyenne, prévoir ~3 000 au pic.*
-- **Latences** — RAM 100 ns, SSD 100 µs, aller-retour (RTT) même datacenter 0,5 ms, intercontinental 150 ms. *Explique pourquoi un cache ou un CDN bat un saut réseau.*
-- **Chemin d'échelle** — vertical (machine plus grosse) → LB (load balancer) + apps stateless → cache + répliques en lecture → CDN/stockage objet → files → sharding. *Ne corriger que le goulot observé ; ne pas sauter directement au sharding.*
+Lectures : 2 M × 20 = 40 M/jour ≈ 40 M / 86 400 ≈ **460/s**, pointe ≈ **2 300/s**. Commandes : 100 000/jour ≈ **1,2/s**, pointe ≈ **6/s**. Conclusion : mettre les lectures en cache ; une base suffit pour les écritures.
 
-### Mise à l'échelle et données
+</details>
 
-> **À retenir d'abord :** (1) les services stateless passent à l'échelle en ajoutant des instances ; (2) relationnel par défaut ; (3) cache : suppression après commit + TTL ; (4) pagination par curseur ; (5) clé de sharding choisie pour une charge uniforme.
+### E2. Estimer le stockage
 
-- **Horizontal vs vertical** — vertical = machine plus grosse : simple, mais plafond dur et point unique de défaillance (SPOF). Horizontal = plus de machines : pas de plafond, tolérant aux pannes, mais vraie complexité des systèmes distribués. *Connaître les deux côtés du compromis.*
-- **Services stateless** — pas d'état par utilisateur dans la mémoire de l'instance ou sur le disque local ; sessions, fichiers et jobs vivent dans des stores partagés. *Perdre de l'état ne peut coûter que de la performance, jamais de la correction.*
-- **Monolithe vs microservices** — monolithe par défaut jusqu'à ce que la propriété indépendante par équipe, le déploiement indépendant ou la mise à l'échelle indépendante soit une contrainte *actuelle* et réelle. *Un découpage prématuré coûte plus cher à défaire qu'un découpage tardif à faire.*
-- **API Gateway** — point d'entrée unique qui centralise l'auth, le rate limiting et le routage. *Devient un nouveau point unique critique, la garder mince.*
-- **SQL vs NoSQL** — relationnel par défaut (ACID, jointures, requêtes ad hoc). *Ajouter des stores spécialisés comme copies dérivées ; ne choisir un NoSQL comme base principale que pour une raison nommable : accès par clé à très grande échelle, volume d'écriture, ou écritures multi-régions.*
-- **Recherche** — un index inversé (mot → documents) est une *copie dérivée* alimentée par l'outbox ou le CDC (change data capture = flux des changements de la BD). *Commencer par le full-text Postgres ; passer à Elasticsearch si nécessaire.*
-- **Pagination** — curseur/keyset (`WHERE id > :last ORDER BY id LIMIT 20`) plutôt que `OFFSET`. *`OFFSET 1000000` parcourt puis jette un million de lignes.*
-- **Clé de sharding** — choisir pour une répartition uniforme de la *charge*, pas seulement du stockage. *Les clés à faible cardinalité ou biaisées par l'activité se cachent derrière une moyenne saine à l'échelle du cluster.*
-- **Consistent hashing** — minimise le remapping quand des nœuds rejoignent ou quittent. *Évite l'invalidation de masse de type cache stampede que provoque le hashing modulo.*
-- **Clé chaude (hot key)** — plus de shards ne scindent pas une clé ; utiliser un cache local, la réplication de la clé, des read replicas ou un CDN ; sharder les compteurs ; ajouter des TTL jitterés et du single-flight (une seule requête recalcule une valeur manquante). *Exemple : le compteur de likes d'un post viral.*
-- **IDs** — Snowflake/UUIDv7/ULID donnent des IDs ordonnés dans le temps, générés localement sans coordination. *Attention à la régression d'horloge (l'horloge qui recule = IDs dupliqués ou désordonnés).*
-- **CDN** — excellent pour le contenu statique/partagé. *Aucune aide pour les données dynamiques temps réel réellement par utilisateur.*
-- **Stratégies de cache** — cache-aside (lazy, simple, risque de péremption), write-through (cohérent, écritures plus lentes), write-behind (rapide, risque de perte de données). *Choisir délibérément et garder un TTL comme filet de sécurité.*
-- **Invalidation de cache** — supprimer (pas mettre à jour) la clé après le commit en BD ; toujours un TTL ; clés versionnées (`user:42:v7`) pour éviter l'invalidation. *Mettre à jour en place crée des courses avec les écritures concurrentes.*
-- **File** — découple producteur et consommateur, lisse la charge, permet les retries. *At-least-once implique des consommateurs idempotents ; alerter sur l'âge du plus vieux message.*
+100 000 commandes par jour, 2 Ko chacune, gardées 5 ans, 3 copies.
 
-### Cohérence et données distribuées
+<details markdown="1">
+<summary>Solution</summary>
 
-> **À retenir d'abord :** (1) CAP et PACELC sont des compromis par cas d'usage ; (2) cohérence forte pour l'argent/l'inventaire, à terme pour les likes ; (3) idempotency key + contrainte d'unicité évitent les doublons ; (4) outbox pour des événements fiables ; (5) les locks servent l'efficacité, pas la correction.
+100 000 × 2 Ko = 200 Mo/jour ≈ 73 Go/an ≈ 365 Go sur 5 ans, ≈ **1,1 To** avec 3 copies. Pas besoin de sharding.
 
-- **CAP** — pendant une partition réseau, on choisit Consistency ou Availability. *Pas une réponse universelle : un compromis par système et par cas d'usage.*
-- **PACELC** — étend CAP : si Partition → A ou C ; sinon (Else) → latence ou cohérence. *Généralement réglable par opération.*
-- **Cohérence à terme vs forte** — à terme pour les données à faible coût de péremption (compteurs de likes) ; forte pour tout ce dont la péremption a un vrai coût financier/métier (soldes, inventaire).
-- **Réplication sync vs async** — sync = pas de lag mais latence plus élevée et disponibilité plus faible. Async = latence plus faible et disponibilité plus élevée, mais le replication lag signifie une perte de données possible au failover.
-- **Read-your-own-writes** — les lectures sur réplique async peuvent faire paraître annulée l'écriture d'un utilisateur. *Router la lecture immédiate après écriture vers le primaire, ou faire confiance à l'écriture optimiste du client.*
-- **Idempotency keys** — un jeton unique par requête logique pour qu'un retry ne répète pas l'effet. *Sans elles, le retry d'un client après timeout peut dupliquer une écriture ; les imposer par une contrainte d'unicité au niveau du stockage, pas par une vérification en mémoire.*
-- **Outbox** — écrire la ligne métier et une ligne d'événement dans une même transaction ; un relais publie ensuite l'événement en at-least-once. *Résout « BD mise à jour mais événement jamais envoyé ».*
-- **Double réservation** — faire de l'invariant une contrainte de base (unicité du créneau ou contrainte d'exclusion) ou une mise à jour conditionnelle, jamais un « lire puis écrire ». *Réserver brièvement le créneau avec un TTL, renvoyer 409 à qui perd la course.*
-- **2PC vs saga** — 2PC (two-phase commit) = atomique mais bloquant et dépendant du coordinateur. Saga = transactions locales + compensations idempotentes (étapes d'annulation), cohérence à terme. *Mettre les étapes irréversibles en dernier et publier les événements via un outbox.*
-- **Locks distribués** — un lock à TTL peut expirer pendant que son détenteur est en pause (ex. pause GC). *Utiliser des fencing tokens (un numéro croissant vérifié par la ressource) ou des écritures idempotentes/conditionnelles (`WHERE version = ?`) ; les locks servent l'efficacité, pas la correction.*
-- **Active-active** *(avancé)* — le point dur, ce sont les conflits d'écriture : partitionner par région d'origine et garder les données sujettes aux conflits en écrivain unique. *LWW (last-write-wins) perd des mises à jour ; la région survivante doit absorber 100 % du trafic ; souvent l'active-passive suffit.*
-- **RTO/RPO** — tolérances définies par le métier : RTO = durée d'indisponibilité acceptable, RPO = quantité de données perdues acceptable. *Les traduire en architecture concrète de réplication/failover/sauvegarde ; ne pas sur- ou sous-construire.*
+</details>
 
-### Fiabilité et exploitation
+### E3. Calculer la disponibilité
 
-> **À retenir d'abord :** (1) borner chaque file ; (2) timeouts + backoff + jitter sur chaque appel ; (3) rejeter de la charge plutôt que s'effondrer ; (4) dimensionner chaque région pour absorber l'autre ; (5) s'entraîner à la panne.
+Une requête a besoin d'une gateway (99,99 %), d'une appli (99,9 %) et d'une base (99,9 %). Quel total ? Que change-t-on avec deux bases indépendantes dont une seule suffit ?
 
-- **Surcharge** — les files non bornées transforment les pics en latence invisible et en OOM (out-of-memory). *Utiliser des files bornées et du backpressure (ralentir les producteurs).*
-- **Load shedding** — rejeter tôt le surplus avec `429`/`503` + `Retry-After`. *Mieux vaut un refus rapide qu'un effondrement lent.*
-- **Hygiène des retries** — timeouts, backoff + jitter (attentes aléatoires), budgets de retries (plafonner les retries en part du trafic). *Des retries naïfs multiplient la charge sur un service déjà en difficulté.*
-- **Outils d'isolation** — circuit breakers (cesser d'appeler une dépendance défaillante), bulkheads (pools de ressources séparés par dépendance). *Une dépendance lente ne doit pas tout faire tomber.*
-- **Défaillance en cascade** *(avancé)* — lent bat en panne : retries + pools saturés + redémarrages à froid maintiennent un système hors service après la disparition du déclencheur. *Briser la boucle en rejetant de la charge et en dégradant les dépendances optionnelles.*
-- **Failover** — chaque région dimensionnée pour absorber l'autre (N+1) ; pratiquer des game days (exercices de panne planifiés) ; plafonner les retries.
-- **Système de notifications** — files par canal/priorité (bulkheads), failover de fournisseur, idempotency key, at-least-once avec dédoublonnage, DLQ (dead-letter queue pour les messages empoisonnés), webhooks alimentant les listes de suppression, limites de débit par tenant.
-- **Rate limit** — token bucket dans Redis avec un script Lua atomique. *Décider fail-open (autoriser si le limiteur est en panne) vs fail-closed (bloquer).*
-- **Coût cloud** — regrouper les dépenses par service/type d'usage/tag. *Suspects habituels : transfert de données/NAT, logs et cardinalité des métriques, ressources orphelines ; imposer tags, budgets et alertes d'anomalies.*
-- **Migrations** — expand/contract (ajouter le nouveau, migrer, retirer l'ancien), dual-write ou synchronisation CDC, shadow reads, backfill par lots idempotent, cutover progressif, rollback répété. *Réconcilier avant la mise hors service de l'ancien système.*
-- **Mitigations OWASP** — requêtes paramétrées (injection), authz côté serveur à chaque requête (broken access control), échapper la sortie (XSS), TLS + chiffrement au repos (données sensibles), surface exposée minimale (misconfiguration).
+<details markdown="1">
+<summary>Solution</summary>
 
-### Conceptions classiques (en une ligne)
+0,9999 × 0,999 × 0,999 ≈ **99,79 %** (environ 18 h de panne par an). Deux bases : 1 − 0,001² = 99,9999 % pour cette couche, total ≈ **99,89 %**. L'application devient le point faible.
 
-> **À retenir d'abord :** chaque conception tient en une idée ; connaître le compromis, pas chaque détail.
+</details>
 
-- **Fil (feed)** — push (fan-out à l'écriture) pour les utilisateurs normaux, pull pour les célébrités, fusion à la lecture. *Pousser le post d'une célébrité vers des millions de boîtes coûte trop cher.*
-- **Raccourcisseur d'URL** — base62 d'une plage de compteur louée, store KV, cache des redirections, analytics hors chemin critique. *301 (permanent, le navigateur met en cache) vs 302 (temporaire, on voit chaque clic).*
-- **Chat** — gateways WebSocket, table user→gateway, persister puis router, séquence par conversation, push hors ligne.
-- **Sync de fichiers** — métadonnées en SQL, blocs en stockage objet, chunks hashés pour delta sync et déduplication.
-- **Vidéo** — upload pré-signé (le client envoie directement au stockage), file + transcodage parallèle en segments, débit adaptatif. *Le CDN porte >95 % des octets.*
-- **Typeahead** — préfixe → top-k précalculé, snapshots versionnés, debounce côté client (attendre une pause de frappe), répliquer les préfixes courts chauds.
-- **Paiements** — idempotency key + machine à états + réconciliation ; argent en entiers d'unités mineures (centimes). *Un timeout = inconnu : interroger le statut, ne pas rejouer à l'aveugle.*
+### E4. Trouver le problème
+
+Les pages produit mettent 3 s. Le CPU de la base est à 95 %, et un `SELECT` par `category_id` parcourt 5 M de lignes. Que faites-vous, dans quel ordre ?
+
+<details markdown="1">
+<summary>Solution</summary>
+
+1. Ajouter l'index sur `category_id` et vérifier avec `EXPLAIN ANALYZE`. 2. Paginer. 3. Mettre la page en cache avec un TTL avec jitter. 4. Seulement ensuite un réplica en lecture. Mesurer après chaque étape.
+
+</details>
+
+### E5. Choisir le mode d'envoi
+
+Polling, SSE ou WebSocket : (a) page de suivi de commande, (b) chat, (c) un rapport prêt en quelques minutes.
+
+<details markdown="1">
+<summary>Solution</summary>
+
+(a) SSE : seul le serveur pousse. (b) WebSocket : les deux côtés envoient souvent. (c) Polling simple : rare et pas urgent.
+
+</details>
+
+### E6. Rendre une nouvelle tentative sans risque
+
+`POST /orders/42/cancel` rembourse aussi le client. Un client réessaie après un timeout. Comment éviter deux remboursements ?
+
+<details markdown="1">
+<summary>Solution</summary>
+
+Changer l'état sous condition (`UPDATE orders SET status='CANCELLED' WHERE id=42 AND status='PAID'`) ; rembourser seulement si 1 ligne a changé, via un événement outbox ; envoyer au prestataire une clé d'idempotence construite à partir de l'id de commande.
+
+</details>
+
+### E7. Choisir une clé de sharding
+
+Une application de chat stocke les messages. Sharder par `message_id`, `user_id` ou `conversation_id` ?
+
+<details markdown="1">
+<summary>Solution</summary>
+
+`conversation_id` : une conversation se lit d'un bloc et garde son ordre. `message_id` disperse chaque lecture sur tous les shards ; `user_id` duplique les messages de groupe. Surveiller un groupe énorme (shard chaud) et ajouter une tranche de temps à sa clé.
+
+</details>
+
+### E8. Mini conception
+
+En 20 minutes : un bouton « prévenez-moi du retour en stock » pour la boutique, avec 100 000 personnes qui attendent un produit.
+
+<details markdown="1">
+<summary>Solution</summary>
+
+Table `(product_id, user_id)` avec contrainte d'unicité. Le réassort publie un événement via l'outbox. Un worker lit les abonnés par lots et met en file une notification chacun, avec une clé de déduplication et un débit d'envoi accepté par le fournisseur. Supprimer l'abonnement après envoi. À discuter : 100 000 personnes pour 10 articles, donc envoyer par vagues.
+
+</details>
+
+## 🎤 Quiz oral {#oral-quiz}
+
+Dix questions choisies parmi les sujets. Répondez à chacune **à voix haute en 2 à 3 minutes** sans regarder, sous la forme contexte → options → décision → compromis. Puis ouvrez la question et notez-vous : **0** blanc · **1** définition seule · **2** avec un exemple · **3** avec compromis et piège. Sous 24/30, refaites les faibles deux semaines plus tard.
+
+1. [Q3. Quelles étapes suivez-vous dans un entretien de system design ?](#steps-follow-system-design-interview)
+2. [Q12. Comment évolue l'architecture d'un serveur unique ?](#single-server-runs-out-cpu)
+3. [Q57. Un client retente une écriture après un timeout : quel est le piège ?](#idempotency-key-trap-client-retries)
+4. [Q38. Qu'ajoute PACELC à CAP ?](#cap-gets-quoted-every-interview)
+5. [Q85. Fan-out à l'écriture ou à la lecture pour un fil ?](#fan-out-write-fan-out)
+6. [Q48. Comment mettre à jour la base et publier un événement ?](#update-database-publish-event-losing)
+7. [Q76. Concevez un raccourcisseur d'URL.](#design-url-shortener-bit-ly)
+8. [Q94. Concevez un système de prise de rendez-vous médicaux.](#design-doctor-appointment-booking-system)
+9. [S1. Toutes les entrées du cache expirent d'un coup](#after-deploy-every-cache-entry)
+10. [S4. Une panne régionale devient mondiale](#regional-outage-turns-global-one)
+
+## 📌 Aide-mémoire {#cheat-sheet}
+
+### Méthode et chiffres
+
+> **Pour commencer :** (1) demander les exigences fonctionnelles et non fonctionnelles ; (2) suivre les étapes ; (3) faire un calcul grossier ; (4) corriger seulement le goulot observé ; (5) dire ses hypothèses.
+
+- **Méthode** : exigences → estimation → API et données → haut niveau → approfondissement → goulots.
+- **HLD vs LLD** : grandes boîtes et flux, puis le détail d'une fonctionnalité.
+- **Chiffres** : 86 400 s/jour ; 1 M de requêtes/jour ≈ 12/s ; pointe 2 à 10×.
+- **Latence** : RAM 100 ns, SSD 100 µs, même datacenter 0,5 ms, entre continents 150 ms.
+- **Percentiles** : regarder le p99, pas la moyenne.
+- **Disponibilité** : 99,9 % ≈ 8,8 h de panne par an ; en chaîne on multiplie ; la redondance supprime les points de défaillance uniques.
+- **Trajet d'une requête** : DNS → TCP → TLS → HTTP → load balancer → appli → base.
+
+### Passage à l'échelle et données
+
+> **Pour commencer :** (1) des services stateless grandissent en ajoutant des instances ; (2) base relationnelle par défaut ; (3) supprimer la clé de cache après le commit, avec un TTL ; (4) pagination par curseur ; (5) choisir une clé de sharding qui équilibre la charge.
+
+- **Chemin de montée en charge** : grosse machine → load balancer + applis stateless → cache + réplicas → CDN et stockage objet → files → sharding.
+- **Vertical vs horizontal** : simple avec un plafond, ou illimité avec la complexité distribuée.
+- **Load balancer** : L4 par connexion, L7 par HTTP ; round-robin ou least connections.
+- **API gateway** : un seul endroit pour auth, limites et routage ; fine et redondante.
+- **SQL vs NoSQL** : SQL par défaut ; stockages spécialisés en copie ; NoSQL primaire seulement pour une raison nommable.
+- **Index** : lectures plus rapides, écritures plus lentes. B-tree en général, LSM pour des écritures massives.
+- **Fichiers** : stockage objet, clé en base.
+- **Cache** : cache-aside par défaut ; toujours un TTL ; supprimer plutôt que mettre à jour ; éviction LRU.
+- **CDN** : contenu partagé seulement.
+- **Réplicas** : passent les lectures à l'échelle ; le retard casse le read-your-writes.
+- **Quorum** : R + W > N.
+- **Clé de sharding** : équilibrer la *charge* ; consistent hashing pour déplacer peu de clés ; plus de shards ne découpent pas une clé chaude (cache local, réplication ou découpage de compteur).
+- **Identifiants** : ordonnés dans le temps (UUIDv7, Snowflake) ; attention aux horloges qui reculent.
+- **Pagination** : keyset plutôt qu'`OFFSET`.
+- **Recherche** : index inversé, copie dérivée.
+
+### Asynchrone et temps réel
+
+> **Pour commencer :** (1) le travail lent va en file ; (2) attendre des doublons ; (3) utiliser une outbox ; (4) SSE avant WebSocket.
+
+- **File** : découple, lisse la charge, réessaie ; alerter sur l'âge du plus vieux message ; mettre en dead-letter les messages empoisonnés.
+- **Workers** : jobs/s × secondes par job = workers nécessaires.
+- **Outbox** : ligne métier et ligne d'événement dans une transaction.
+- **Batch vs flux** : batch sauf si les secondes comptent.
+- **Mises à jour en direct** : long polling (simple), SSE (serveur → client), WebSocket (deux sens, avec état).
+
+### Cohérence et systèmes distribués
+
+> **Pour commencer :** (1) CAP et PACELC sont des choix par cas d'usage ; (2) forte pour l'argent et le stock, à terme pour les likes ; (3) les clés d'idempotence arrêtent les doublons ; (4) la majorité décide ; (5) les locks servent l'efficacité, pas l'exactitude.
+
+- **CAP** : pendant une partition, cohérence ou disponibilité. **PACELC** : sinon, latence ou cohérence.
+- **Réplication synchrone vs asynchrone** : pas de perte mais lent, ou rapide avec perte possible au failover.
+- **Double réservation** : contrainte en base ou update conditionnel, jamais lire puis écrire.
+- **2PC vs saga** : atomique mais bloquant, ou étapes locales avec compensations.
+- **Consensus** : 3 nœuds survivent à 1 panne, 5 à 2.
+- **Horloges** : ne pas ordonner les événements à l'heure murale.
+- **Lock distribué** : peut expirer pendant qu'on le croit détenu ; utiliser des fencing tokens.
+- **Filtre de Bloom** : « non » est certain. **HyperLogLog** : compte des distincts. **Arbre de Merkle** : trouver les différences.
+
+### Fiabilité, exploitation et sécurité
+
+> **Pour commencer :** (1) borner chaque file ; (2) timeout + backoff + jitter ; (3) délester ; (4) dimensionner chaque région pour absorber l'autre ; (5) répéter les pannes.
+
+- **Retries** : appels idempotents et erreurs temporaires seulement, à une seule couche, avec un budget.
+- **Circuit breaker** et **bulkhead** : ne plus appeler ce qui est cassé ; isoler ce qui est lent.
+- **Surcharge** : files bornées, backpressure, `429`/`503` + `Retry-After`.
+- **Panne en cascade** : lent est pire qu'en panne.
+- **Monolithe d'abord** ; découper pour une contrainte actuelle et réelle.
+- **CQRS** : seulement là où lectures et écritures se gênent vraiment.
+- **Observabilité** : métriques, logs, traces ; alerter sur ce que ressentent les utilisateurs.
+- **Déploiement** : rolling, blue-green, canary ; étendre/contracter pour les schémas.
+- **RTO/RPO** : interruption admise / perte de données admise, décidées par le métier.
+- **Sécurité** : authentifier, autoriser côté serveur, requêtes paramétrées, TLS, chiffrement au repos.
+- **Rate limit** : token bucket dans Redis ; choisir fail-open ou fail-closed.
+- **Coût cloud** : vérifier transferts de données, logs, cardinalité des métriques, ressources orphelines.
+- **Migrations** : étendre, copier, vérifier, basculer, supprimer ; garder un retour arrière.
+
+### Conceptions classiques (une ligne chacune)
+
+> **Pour commencer :** retenir une idée et un compromis par conception.
+
+- **Raccourcisseur d'URL** : base62 d'une plage de compteur louée, store clé-valeur, redirections en cache. `301` ou `302`.
+- **Générateur d'identifiants** : horodatage + id de worker + séquence.
+- **Rate limiter** : compteurs partagés atomiques.
+- **Store clé-valeur** : consistent hashing, réplication, quorum, LSM.
+- **Saisie semi-automatique** : préfixe précalculé → meilleurs résultats.
+- **Web crawler** : files par hôte, politesse, filtre de Bloom.
+- **Notifications** : une file par canal et priorité, clé d'idempotence.
+- **Ordonnanceur** : prendre les jobs dus avec `SKIP LOCKED` et un bail.
+- **Fil** : push pour les comptes normaux, pull pour les célébrités.
+- **Chat** : passerelles WebSocket, persister puis router, séquence par conversation.
+- **Synchro de fichiers** : métadonnées en SQL, blocs hachés en stockage objet.
+- **Vidéo** : upload direct, transcodage parallèle, CDN.
+- **Classement** : sorted set Redis.
+- **Agrégation de clics** : Kafka, fenêtres de temps, événements bruts gardés pour le rapprochement.
+- **Paiements** : clé d'idempotence + machine à états + rapprochement ; argent en centimes entiers.
+- **Réservation** : la base impose « une réservation par créneau ».
+
+## 📖 Glossaire {#glossary}
+
+| Terme | En clair |
+|---|---|
+| ACID | Transactions atomiques, cohérentes, isolées, durables |
+| API | La liste des requêtes qu'un programme accepte d'autres programmes |
+| AZ | Zone de disponibilité : un datacenter séparé dans une région |
+| Backpressure | Dire à l'émetteur de ralentir |
+| CAP | Cohérence ou disponibilité pendant une partition réseau |
+| CDC | Change data capture : diffuser les changements de la base |
+| CDN | Serveurs dans le monde qui gardent des copies près des utilisateurs |
+| CQRS | Chemins séparés pour écritures et lectures |
+| CRDT | Type de données dont les copies fusionnent sans conflit |
+| DAU | Utilisateurs actifs par jour |
+| DLQ | Dead-letter queue : où l'on met de côté les messages en échec |
+| DNS | Transforme les noms en adresses IP |
+| Idempotent | Le faire deux fois a le même effet qu'une fois |
+| Jitter | Un délai aléatoire en plus |
+| JWT | Jeton signé qui porte une identité |
+| Latence | Durée d'une requête |
+| LB | Load balancer, répartiteur de charge |
+| LSM | Arbre log-structured merge, une organisation favorable aux écritures |
+| NTP | Protocole qui synchronise les horloges |
+| OOM | Manque de mémoire |
+| p99 | 99 % des requêtes sont plus rapides que cela |
+| PACELC | CAP plus : sinon, latence ou cohérence |
+| Quorum | Nombre minimal de copies qui doivent répondre |
+| RPO | Perte de données acceptée, en temps |
+| RPS | Requêtes par seconde |
+| RTO | Interruption acceptée |
+| Sharding | Répartir les données sur plusieurs machines |
+| SLA / SLO / SLI | Promesse contractuelle / objectif interne / mesure |
+| SPOF | Point de défaillance unique |
+| SSE | Server-sent events |
+| Débit | Travail fait par seconde |
+| TLS | Chiffrement utilisé par HTTPS |
+| TTL | Time to live : durée de validité d'une copie |
+| WebRTC | Audio et vidéo directs entre navigateurs |
+| WebSocket | Connexion où les deux côtés écrivent à tout moment |

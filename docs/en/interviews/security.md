@@ -1,6 +1,6 @@
 # Security
 
-Rules and code-review checklists live in [Best practices › Security](../best-practices/security.md); this module is the interview Q&A. Related questions elsewhere: CORS in [Full Stack Q13](fullstack-devops-k8s.md#browser-request-fail-cors-error), token storage in [Full Stack Q14](fullstack-devops-k8s.md#jwt-localstorage-jwt-httponly-cookie), Kubernetes secrets in [Full Stack Q41](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes), the OWASP Top 10 at design level in [System Design Q34](system-design.md#name-several-owasp-top-10), and URL vs method authorization in [Spring Q45](spring-architecture.md#authorization-live-url-rules-method).
+Rules and code-review checklists live in [Best practices › Security](../best-practices/security.md); this module is the interview Q&A. Related questions elsewhere: CORS in [REST API Q23](rest-api.md#cors-csrf-basics), token storage in [Security Q14](security.md#browser-app-store-tokens-bff), Kubernetes secrets in [Full Stack Q54](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes), the OWASP Top 10 at design level in [System Design Q75](system-design.md#name-several-owasp-top-10), and URL vs method authorization in [Spring Q66](spring-architecture.md#authorization-live-url-rules-method).
 
 ## 🟢 Fundamentals
 
@@ -221,7 +221,36 @@ internal services; and on AWS enforce **IMDSv2**, which requires a token that a 
 `https://127.0.0.1.nip.io`, decimal IPs or an open redirect.
 
 #### Q14. Where should a browser app store tokens, and what is a BFF? {#browser-app-store-tokens-bff}
-**Answer:** The trade-offs between `localStorage`, memory and cookies are covered in [Full Stack Q14](fullstack-devops-k8s.md#jwt-localstorage-jwt-httponly-cookie).
+**Answer:** A **server-side session** stores state (user, roles) on the server and gives the browser an opaque id in a
+cookie: revocation is trivial (delete the session), the client never holds claims, but it needs shared
+storage (Redis) when scaled out. A **JWT** is a signed, self-contained token verified without a lookup, which
+is convenient across services, but the flip side is that it **can't be revoked before it expires**, its
+claims are visible to anyone (signed, not encrypted), and stale roles stay valid until expiry. Where you keep
+it matters most: in `localStorage` any XSS can read and exfiltrate it; in an `HttpOnly; Secure; SameSite` cookie JavaScript
+can't read it, but cookies are sent automatically, so you need CSRF protection (`SameSite=Lax/Strict`, CSRF tokens). Common
+JWT mistakes: accepting `alg: none` or letting the token choose its own algorithm (pin the algorithm and key), not
+validating `iss`/`aud`/`exp`, long-lived access tokens, storing sensitive data in claims, and using a shared HMAC secret across
+services. The usual sound design is a **short-lived access token (5–15 min) plus a rotating refresh token** held in an
+`HttpOnly` cookie, with refresh-token reuse detection, plus a server-side deny-list only for the emergency case. For a
+browser-facing first-party app, a plain session cookie is often simpler and safer than JWTs; JWTs earn their place for service-to-service
+calls and third-party APIs (OAuth2/OIDC).
+
+**Example:**
+
+```http
+Set-Cookie: refresh=9f2c...; HttpOnly; Secure; SameSite=Strict; Path=/auth/refresh; Max-Age=1209600
+
+# Access token: short-lived, sent in memory only:
+Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6IjIwMjYtMDEifQ...
+# Verifier must pin: alg=RS256, iss=https://id.example.com, aud=orders-api, and check exp/nbf with a small clock skew.
+```
+
+**Why it's a trap:** "stateless JWT" is sold as scalable and simple, but teams discover it cannot log out a stolen token,
+that permission changes lag by the token lifetime, and that the `localStorage` convenience turns every XSS into
+an account takeover. The right answer names the threat model (XSS vs CSRF vs theft) rather than declaring one mechanism the winner.
+
+See also: [Security Q11](security.md#revoke-jwt-refresh-tokens-fit) for revocation.
+
 The senior answer for a sensitive app is the **Backend for Frontend (BFF)** pattern: a small server-side component
 (Spring Cloud Gateway with `TokenRelay`, or a dedicated service) acts as the confidential OAuth client. It performs the
 code flow, keeps access and refresh tokens server-side, and gives the browser only an **`HttpOnly`, `Secure`,
@@ -562,7 +591,7 @@ Decode the JWT (without trusting it) to inspect claims. Distinguish from **403**
 ### Incident response
 
 #### R4. A secret was accidentally committed to GitHub and has already been cloned. What are your next exact steps? {#secret-was-accidentally-committed-github}
-**Answer:** 1) **Revoke/rotate the secret immediately** (assume it is compromised; deleting the commit is not enough). 2) Check logs/CloudTrail for misuse since the commit time. 3) Remove it from history (`git filter-repo`/BFG) and force-push, knowing clones and forks still have it. 4) Issue the new secret via a secrets manager, never in the repo. 5) Add prevention: pre-commit/CI secret scanning (gitleaks), GitHub push protection, and a short post-mortem. See also [Full Stack & DevOps](fullstack-devops-k8s.md).
+**Answer:** 1) **Revoke/rotate the secret immediately** (assume it is compromised; deleting the commit is not enough). 2) Check logs/CloudTrail for misuse since the commit time. 3) Remove it from history (`git filter-repo`/BFG) and force-push, knowing clones and forks still have it. 4) Issue the new secret via a secrets manager, never in the repo. 5) Add prevention: pre-commit/CI secret scanning (gitleaks), GitHub push protection, and a short post-mortem.
 
 ### Architecture & access control
 
@@ -591,7 +620,8 @@ Ten questions picked across the levels. Answer each **aloud in 2–3 minutes** w
 10. S2. A JWT signing key appears in a public GitHub repository
 
 ## 📌 Cheat-sheet
-
+- **JWT** (JSON Web Token, a signed token carrying claims) — can't be revoked before it expires and its claims are readable by anyone. *Use a short-lived access token plus a rotating refresh token in an `HttpOnly` cookie.*
+- **JWT validation** — pin the allowed `alg` and check `iss` (issuer), `aud` (audience) and `exp` (expiry). *Skipping these is a classic vulnerability.*
 ### Identity & tokens
 
 > **Start here:** authentication proves who, authorization decides what; the server checks both on every request.
@@ -620,7 +650,7 @@ Ten questions picked across the levels. Answer each **aloud in 2–3 minutes** w
 
 - **Resource server** — `issuer-uri`, JWKS caching, add an `aud` validator, map roles with `JwtAuthenticationConverter`.
 - **401 vs 403** — not authenticated vs authenticated but not allowed (`ExceptionTranslationFilter`).
-- **Method security** — `@PreAuthorize` for ownership and fine-grained rules; see [Spring Q45](spring-architecture.md#authorization-live-url-rules-method).
+- **Method security** — `@PreAuthorize` for ownership and fine-grained rules; see [Spring Q66](spring-architecture.md#authorization-live-url-rules-method).
 
 ### Platform & process
 

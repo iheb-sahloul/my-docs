@@ -11,25 +11,42 @@ nav:
 - Accueil: index.md
 - Entretien:
   - Vue d'ensemble: interviews/index.md
-  - Design Patterns: interviews/design-patterns.md
   - Java Core & JVM: interviews/java-core-jvm.md
-  - Kotlin: interviews/kotlin.md
-  - Spring & Architecture: interviews/spring-architecture.md
+  - Design Patterns: interviews/design-patterns.md
   - Persistance & SQL: interviews/persistence-sql-postgres.md
-  - Messagerie: interviews/messaging-rabbitmq-kafka.md
-  - React & TypeScript: interviews/react-typescript.md
-  - Full Stack & DevOps: interviews/fullstack-devops-k8s.md
-  - Conception de systèmes: interviews/system-design.md
-  - Cache & Redis: interviews/caching-redis.md
-  - Elasticsearch & OpenSearch: interviews/elasticsearch-opensearch.md
-  - Ingénierie IA & Claude Code: interviews/claude-code.md
-  - Tests: interviews/testing.md
-  - Sécurité: interviews/security.md
-  - Live coding: interviews/coding.md
-  - Cloud (AWS): interviews/cloud-aws.md
+  - Spring & Architecture: interviews/spring-architecture.md
   - Conception d'API REST: interviews/rest-api.md
-  - Performance & tests de charge: interviews/performance-load-testing.md
-  - Observabilité: interviews/observability.md
+  - Sécurité: interviews/security.md
+  - React & TypeScript: interviews/react-typescript.md
+  - Angular & TypeScript: interviews/angular-typescript.md
+  - Cache & Redis: interviews/caching-redis.md
+  - Messagerie: interviews/messaging-rabbitmq-kafka.md
+  - Elasticsearch & OpenSearch: interviews/elasticsearch-opensearch.md
+  - Full Stack & DevOps: interviews/fullstack-devops-k8s.md
+  - Cloud (AWS): interviews/cloud-aws.md
+  - Observabilité & performance: interviews/observability.md
+  - Conception de systèmes: interviews/system-design.md
+  - Kotlin: interviews/kotlin.md
+  - Ingénierie IA & Claude Code: interviews/claude-code.md
+  - Live coding:
+    - interviews/coding/index.md
+    - 'Bien démarrer': interviews/coding/getting-started.md
+    - 'Tableaux, chaînes & hachage': interviews/coding/arrays-strings-hashing.md
+    - 'Deux pointeurs, fenêtre glissante & sommes préfixes': interviews/coding/two-pointers-windows.md
+    - 'Tri & recherche': interviews/coding/sorting-searching.md
+    - 'Piles, files & listes chaînées': interviews/coding/stacks-queues-lists.md
+    - 'Récursion & backtracking': interviews/coding/recursion-backtracking.md
+    - 'Arbres & tas': interviews/coding/trees-heaps.md
+    - 'Graphes': interviews/coding/graphs.md
+    - 'Glouton & intervalles': interviews/coding/greedy-intervals.md
+    - 'Programmation dynamique': interviews/coding/dynamic-programming.md
+    - 'Bits, maths & matrices': interviews/coding/bits-math-matrix.md
+    - 'Conception & concurrence': interviews/coding/design-concurrency.md
+    - 'Streams': interviews/coding/streams.md
+    - 'Problèmes concrets': interviews/coding/real-world-problems.md
+    - 'Revue de code & take-home': interviews/coding/review-take-home.md
+    - 'Exercices front-end': interviews/coding/frontend-exercises.md
+    - 'Exercices SQL': interviews/coding/sql-exercises.md
   - Checklist d'entretien blanc: interviews/mock-interview.md
 - Notes:
   - Git: notes/git.md

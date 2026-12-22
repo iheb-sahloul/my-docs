@@ -932,7 +932,7 @@ void on(ConsumerRecord<String, PaymentRequest> rec, Acknowledgment ack) {
 }   // 1) DB commit  2) then offset commit: crash in between -> redelivery -> caught by the check
 ```
 
-*See also:* [System Design Q41](system-design.md#design-payment-flow-never-charge) for the HTTP side: idempotency keys and client timeouts.
+*See also:* [System Design Q92](system-design.md#design-payment-flow-never-charge) for the HTTP side: idempotency keys and client timeouts.
 
 #### Q30. Design a Kafka consumer that indexes into Elasticsearch. {#design-kafka-consumer-indexing-elasticsearch}
 **Answer:** **Partition key = document ID**: all changes to the same product are ordered. **Batch consumption** (`max.poll.records` ~500) → one bulk per batch → **commit offsets after** a successful bulk (at-least-once); replay is safe because indexing by ID is idempotent. **Version**: use the source's version (`version_type=external`) so a replayed old event cannot overwrite a newer document. **Errors**: 429/timeout → retry with backoff; invalid document (400) → **DLT** (dead-letter topic) with the reason, and carry on. Code-free alternative: Kafka Connect with the Elasticsearch Sink connector, a good choice if the transformation is simple; code remains preferable when the document aggregates several sources. See Q13 (idempotent consumer), Q17 (offset commit), Q20 (slow consumer and rebalance), Q22 (lag), Q24 (poison pill), Q25 (retries and backoff).
@@ -995,7 +995,7 @@ steps loses the event or publishes one for a rolled-back write, and no retry log
 happened. The **polling outbox** writes the event to an `outbox` table in the business
 transaction and a relay polls unpublished rows: simple, needs no extra infrastructure, and easy
 to reason about; its costs are polling latency and load, concurrency between several relay
-instances (use `FOR UPDATE SKIP LOCKED`, [Persistence Q27](persistence-sql-postgres.md#postgresql-itself-act-queue-select)), keeping ordering per aggregate,
+instances (use `FOR UPDATE SKIP LOCKED`, [Persistence Q43](persistence-sql-postgres.md#postgresql-itself-act-queue-select)), keeping ordering per aggregate,
 deleting published rows, and at-least-once publication (a crash between publish and "mark sent"
 duplicates). **Log-based CDC** — Debezium reading PostgreSQL's WAL via a logical replication
 slot, ideally with the outbox event router — removes polling: events are captured in commit order
@@ -1091,7 +1091,7 @@ Kafka clusters are designed to live inside one region (low-latency links between
 cross-region is done by a **replicator** that consumes from cluster A and produces to cluster B:
 MirrorMaker 2 (built on Kafka Connect), Confluent Cluster Linking or equivalents. The main design
 choice is topology. **Active-passive**: region A serves traffic, B holds a copy and takes over on
-disaster — simple to reason about, but replication is *asynchronous*, so the recovery point (RPO, [System Design Q31](system-design.md#rto-rpo-disaster-recovery-planning)) is whatever hadn't been mirrored yet, and failing over means re-pointing producers
+disaster — simple to reason about, but replication is *asynchronous*, so the recovery point (RPO, [System Design Q72](system-design.md#rto-rpo-disaster-recovery-planning)) is whatever hadn't been mirrored yet, and failing over means re-pointing producers
 and consumers and choosing where consumers resume, since offsets in B are *not* the same numbers
 as in A (MM2 translates committed offsets, imperfectly; the safe assumption is "resume slightly
 earlier and de-duplicate", i.e. idempotent consumers, Q13). **Active-active**: each region
@@ -1750,7 +1750,7 @@ void onReminderDue(ReminderDue e) {
   the dependency is weakest, and when it recovers it is immediately flattened by the backlog plus
   the retries — a **retry storm**. Because all instances failed at the same instant, their retry
   attempts are synchronized as well. Check for: no backoff, no jitter, no attempt cap, requeue
-  with `requeue=true` on every failure, and no circuit breaker ([Spring Q39](spring-architecture.md#circuit-breaker-pattern-service-need)).
+  with `requeue=true` on every failure, and no circuit breaker ([Spring Q98](spring-architecture.md#circuit-breaker-pattern-service-need)).
 - **Example:**
 
   ```java

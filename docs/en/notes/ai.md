@@ -33,7 +33,7 @@ import anthropic
 client = anthropic.Anthropic()          # reads ANTHROPIC_API_KEY from env, never hard-code keys
 
 resp = client.messages.create(
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     max_tokens=1024,
     system="You are a code reviewer. Answer in JSON.",
     messages=[{"role": "user", "content": "Review: def add(a,b): return a-b"}],
@@ -170,101 +170,10 @@ while not done and steps < MAX:
 
 ## 6. Build steps, Claude Code
 
-### 6.1 Skill (reusable instructions + optional scripts)
+The step-by-step builds live in the interview module, so there is one copy to keep up to date:
 
-A skill is a folder the model loads **on demand** when its `description` matches the task. Only the name/description sit in context; the body loads when triggered (cheap context).
-
-1. Pick a repeatable task (release notes, PR review checklist, DB migration conventions).
-2. Create the folder: project `.claude/skills/<name>/` or personal `~/.claude/skills/<name>/`.
-3. Write `SKILL.md`:
-
-```markdown
----
-name: db-migration
-description: Use when writing or reviewing a Flyway/Liquibase migration. Covers naming, backward-compatible changes, and lock-safe DDL.
----
-
-# DB migration rules
-1. File name `V<yyyyMMddHHmm>__<what>.sql`.
-2. Never rename/drop a column in the same release as the code change (expand → migrate → contract).
-3. Create indexes with `CREATE INDEX CONCURRENTLY`.
-See [checklist](checklist.md). Run `scripts/lint.sh <file>` before finishing.
-```
-
-4. Optionally add `checklist.md`, `templates/`, `scripts/` next to it (referenced from `SKILL.md`, loaded only when needed).
-5. Test: ask for a task that should trigger it (`/db-migration` or plain language). If it does not trigger, **rewrite the `description`** (it is the trigger). If it triggers wrongly, make it narrower.
-6. Commit it to git so the team shares it.
-
-Tips: description says *what* and *when*; keep `SKILL.md` short, push detail into linked files; deterministic work → a script, not prose.
-
-### 6.2 Subagent (specialised worker with its own context)
-
-Runs in a **separate context window** with its own system prompt and restricted tools, then returns only a summary. Use it to isolate noisy work (big searches, log analysis), to run tasks in parallel, or to enforce a role with limited permissions.
-
-1. Create `.claude/agents/<name>.md` (project) or `~/.claude/agents/<name>.md` (personal), or use `/agents`.
-2. Write frontmatter + system prompt:
-
-```markdown
----
-name: security-reviewer
-description: Use proactively after code changes to review for injection, authz, and secret-handling issues. Read-only.
-tools: Read, Grep, Glob        # allow-list; omit to inherit all tools
-model: sonnet                  # or haiku for cheap/fast, opus for hard
----
-
-You are a security reviewer. Review only the changed files (`git diff`).
-Report findings as: severity, file:line, issue, fix. Do not modify files.
-If nothing found, say so explicitly.
-```
-
-3. Invoke: automatically (Claude matches the `description`), by name ("use the security-reviewer agent on this diff"), or from another agent.
-4. Design rules: one clear job per subagent; least-privilege tools; a precise `description` (drives delegation); specify the **output format** since the parent only sees the final message; subagents don't see the parent conversation, so pass the needed context in the task.
-
-### 6.3 Plugin (package and distribute)
-
-A plugin bundles skills, subagents, slash commands, hooks and MCP servers so a team installs them in one command.
-
-1. Layout:
-
-```text
-my-plugin/
-├── .claude-plugin/
-│   └── plugin.json          # manifest (only this file goes in .claude-plugin/)
-├── skills/db-migration/SKILL.md
-├── agents/security-reviewer.md
-├── commands/review.md       # /my-plugin:review
-├── hooks/hooks.json         # deterministic automation
-└── .mcp.json                # MCP servers
-```
-
-2. Manifest:
-
-```json
-{
-  "name": "my-plugin",
-  "version": "1.0.0",
-  "description": "Team conventions: migrations + security review",
-  "author": { "name": "Your Team" }
-}
-```
-
-3. Test locally: `claude --plugin-dir ./my-plugin`, then try each component.
-4. Distribute with a **marketplace** (a git repo with `.claude-plugin/marketplace.json` listing plugins):
-
-```json
-{
-  "name": "team-marketplace",
-  "owner": { "name": "Your Team" },
-  "plugins": [ { "name": "my-plugin", "source": "./my-plugin", "description": "Team conventions" } ]
-}
-```
-
-5. Users install: `/plugin marketplace add <org>/<repo>` then `/plugin install my-plugin@team-marketplace`.
-6. Bump `version` on each release. Review third-party plugins before installing (they run code and hooks).
-
-### 6.4 Hooks (deterministic guardrails)
-
-Shell commands run by the harness on events (`PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`...), configured in `settings.json` or a plugin's `hooks.json`. Use them for what must **always** happen (format after edit, block `rm -rf`, run tests); instructions in a prompt are advisory, hooks are enforced.
+- [Skill](../interviews/claude-code.md#claude-code-skills-skill-md-example), [slash command](../interviews/claude-code.md#claude-code-slash-commands-custom), [subagent](../interviews/claude-code.md#claude-code-custom-subagent-definition), [plugin and marketplace](../interviews/claude-code.md#claude-code-plugins-packaging), [hooks](../interviews/claude-code.md#hooks-better-place-hard-rules)
+- [Hands-on mini project](../interviews/claude-code.md#topic-mini-project): all of them, one after the other, on a Spring Boot service
 
 ### 6.5 Your own agent (Agent SDK or raw API)
 
@@ -300,19 +209,7 @@ def run_agent(task, tools, max_steps=15):
 
 ## 7. Which one do I need?
 
-| Need | Reach for |
-|---|---|
-| Reusable **instructions/conventions**, loaded when relevant | **Skill** |
-| Isolated context, parallel work, restricted permissions, a specialised role | **Subagent** |
-| Connect an external system/API/database to any client | **MCP server** |
-| Something that must happen every time, no exceptions | **Hook** |
-| Always-on project rules (build commands, code style) | `CLAUDE.md` |
-| Shortcut prompt you type (`/review`) | Slash command |
-| Share all of the above with a team | **Plugin** (+ marketplace) |
-| Your own product needing autonomy | **Agent** (Agent SDK) |
-| Answers from private/changing docs | **RAG** |
-
-`CLAUDE.md` is loaded every session (keep it short: build/test commands, architecture, conventions, pitfalls). Skills load on demand, so put occasional/long procedures there instead.
+See the [comparison table and decision diagram](../interviews/claude-code.md#claude-code-which-extension). Beyond Claude Code: your own product that needs autonomy is an **agent** (Agent SDK); answers from private or changing documents are **RAG**.
 
 ## 8. Working habits and safety
 
@@ -354,7 +251,7 @@ def run_agent(task, tools, max_steps=15):
 - **`NOT NULL` column on a 200M-row table.** Ask for an expand/contract plan with rollback per step, then check it: nullable column, batched backfill, constraint `NOT VALID`, then `VALIDATE`. Run it on staging; Claude never touches production.
 - **`javax` → `jakarta` migration.** Use a recipe tool (OpenRewrite) for the deterministic part, and Claude for the remaining compile and test fixes, in a worktree with one module per commit.
 
-**Don't delegate:** auth, payment and crypto logic without expert review, unclear requirements, anything you can't verify, production access, secrets and customer data. For how to answer this in an interview, see [AI Engineering & Claude Code R4](../interviews/claude-code.md#use-claude-code-day-to-day).
+**Don't delegate:** auth, payment and crypto logic without expert review, unclear requirements, anything you can't verify, production access, secrets and customer data. For how to answer this in an interview, see [AI Engineering & Claude Code R3](../interviews/claude-code.md#use-claude-code-day-to-day).
 
 ## 9. Glossary
 

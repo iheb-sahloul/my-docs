@@ -60,7 +60,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 | Cohesion & coupling                | 🔴    | The real metric behind every architecture decision                        |
 | Fail fast, least privilege, immutability by default | 🟡 | Defensive defaults that prevent whole classes of bugs      |
 
-**Go deeper:** [Design Patterns](interviews/design-patterns.md) · [Java best practices](best-practices/java.md)
+**Go deeper:** [Design Patterns](interviews/design-patterns.md) · [Kotlin](interviews/kotlin.md) · [Java best practices](best-practices/java.md)
 
 **Practice**
 
@@ -113,7 +113,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 
 **Go deeper:** [Java Core & JVM](interviews/java-core-jvm.md) · [Spring & Architecture](interviews/spring-architecture.md) ·
 [Java notes](notes/java.md) · [Java best practices](best-practices/java.md) · [Spring Boot best practices](best-practices/spring-boot.md) ·
-[Testing](interviews/testing.md) · [Testing best practices](best-practices/testing.md) · [Live Coding](interviews/coding.md)
+[Testing best practices](best-practices/testing.md) · [Live Coding](interviews/coding/index.md)
 
 **Practice**
 
@@ -138,7 +138,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 | Caching                        | 🟡    | Cache-aside, write-through, TTL, invalidation, stampede protection          |
 | Replication & sharding         | 🔴    | Read replicas, replication lag, partitioning keys, rebalancing              |
 
-**Go deeper:** [Persistence & SQL](interviews/persistence-sql-postgres.md) · [Elasticsearch & OpenSearch](interviews/elasticsearch-opensearch.md) · [Elasticsearch notes](notes/elasticsearch-opensearch.md)
+**Go deeper:** [Persistence & SQL](interviews/persistence-sql-postgres.md) · [Elasticsearch & OpenSearch](interviews/elasticsearch-opensearch.md) · [Caching & Redis](interviews/caching-redis.md) · [Elasticsearch notes](notes/elasticsearch-opensearch.md)
 
 **Practice**
 
@@ -161,7 +161,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 | Schema evolution               | 🔴    | Avro/Protobuf, Schema Registry, backward/forward compatibility                |
 | Webhooks, retries, DLQs        | 🟡    | Exponential backoff with jitter, poison messages, replay                      |
 
-**Go deeper:** [Messaging](interviews/messaging-rabbitmq-kafka.md) · [REST API best practices](best-practices/rest-api.md) · [Messaging best practices](best-practices/messaging.md) · [Kafka & RabbitMQ notes](notes/messaging.md)
+**Go deeper:** [Messaging](interviews/messaging-rabbitmq-kafka.md) · [REST API Design](interviews/rest-api.md) · [REST API best practices](best-practices/rest-api.md) · [Messaging best practices](best-practices/messaging.md) · [Kafka & RabbitMQ notes](notes/messaging.md)
 
 **Practice**
 
@@ -203,7 +203,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 | Frontend security              | 🟡    | XSS, CSP, CSRF, token storage, dependency hygiene                             |
 | Frontend architecture          | 🔴    | Feature-based folders, shared UI library, micro-frontends (and their cost)    |
 
-**Go deeper:** [React & TypeScript](interviews/react-typescript.md) · [React best practices](best-practices/react-typescript.md) · Skill: `vercel-react-best-practices`
+**Go deeper:** [React & TypeScript](interviews/react-typescript.md) · [Angular & TypeScript](interviews/angular-typescript.md) · [React best practices](best-practices/react-typescript.md) · Skill: `vercel-react-best-practices`
 
 **Practice**
 
@@ -230,7 +230,7 @@ system design, leadership and tooling, and links to the deeper pages of this sit
 | Incident management            | 🔴    | On-call, runbooks, blameless postmortems                                      |
 | GitOps & platform              | 🔴    | Argo CD / Flux, internal developer platforms, golden paths                    |
 
-**Go deeper:** [Full Stack & DevOps](interviews/fullstack-devops-k8s.md) · [Cloud (AWS)](interviews/cloud-aws.md) · [Kubernetes notes](notes/kubernetes.md) ·
+**Go deeper:** [Full Stack & DevOps](interviews/fullstack-devops-k8s.md) · [Cloud (AWS)](interviews/cloud-aws.md) · [Observability & Performance](interviews/observability.md) · [Kubernetes notes](notes/kubernetes.md) ·
 [Docker notes](notes/docker.md) · [Git](notes/git.md) · [Linux](notes/linux.md) · [curl & jq](notes/http-curl-jq.md) · [Terraform](notes/terraform.md)
 
 **Practice**

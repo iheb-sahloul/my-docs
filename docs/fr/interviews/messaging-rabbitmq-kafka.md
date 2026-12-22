@@ -988,7 +988,7 @@ void on(ConsumerRecord<String, PaymentRequest> rec, Acknowledgment ack) {
 }   // 1) commit BDD  2) puis commit de l'offset : crash entre les deux -> redélivrance -> absorbée par le test
 ```
 
-*Voir aussi :* [System Design Q41](system-design.md#design-payment-flow-never-charge) pour le côté HTTP : clés d'idempotence et timeouts client.
+*Voir aussi :* [System Design Q92](system-design.md#design-payment-flow-never-charge) pour le côté HTTP : clés d'idempotence et timeouts client.
 
 #### Q30. Concevez un consommateur Kafka qui indexe dans Elasticsearch. {#design-kafka-consumer-indexing-elasticsearch}
 **Réponse :** **Clé de partition = ID du document** : tous les changements d'un même produit sont ordonnés. **Consommation par lots** (`max.poll.records` ~500) → un bulk par lot → **commit des offsets après** un bulk réussi (at-least-once) ; le rejeu est sans danger car l'indexation par ID est idempotente. **Version** : utiliser la version de la source (`version_type=external`) pour qu'un ancien événement rejoué n'écrase pas un document plus récent. **Erreurs** : 429/timeout → retry avec backoff ; document invalide (400) → **DLT** (dead-letter topic) avec la raison, et on continue. Alternative sans code : Kafka Connect avec le connecteur Elasticsearch Sink, bon choix si la transformation est simple ; le code reste préférable quand le document agrège plusieurs sources. Voir Q13 (consommateur idempotent), Q17 (commit des offsets), Q20 (consommateur lent et rebalance), Q22 (lag), Q24 (poison pill), Q25 (retries et backoff).
@@ -1054,7 +1054,7 @@ retry ne peut dire lequel des deux cas s'est produit. L'**outbox par polling** �
 dans une table `outbox` dans la transaction métier et un relais poll les lignes non publiées :
 simple, sans infrastructure supplémentaire, et facile à raisonner ; ses coûts sont la latence et
 la charge du polling, la concurrence entre plusieurs instances de relais (utiliser
-`FOR UPDATE SKIP LOCKED`, [Persistence Q27](persistence-sql-postgres.md#postgresql-itself-act-queue-select)), le maintien de l'ordre par aggregate, la suppression des
+`FOR UPDATE SKIP LOCKED`, [Persistence Q43](persistence-sql-postgres.md#postgresql-itself-act-queue-select)), le maintien de l'ordre par aggregate, la suppression des
 lignes publiées, et une publication at-least-once (un plantage entre la publication et « marquer
 envoyé » duplique). Le **CDC basé sur les logs** — Debezium lisant le WAL de PostgreSQL via un
 logical replication slot, idéalement avec l'outbox event router — supprime le polling : les
@@ -1159,7 +1159,7 @@ brokers), donc le cross-region se fait via un **replicator** qui consomme depuis
 produit vers le cluster B : MirrorMaker 2 (construit sur Kafka Connect), Confluent Cluster Linking
 ou équivalents. Le principal choix de conception est la topologie. **Active-passive** : la région
 A sert le trafic, B détient une copie et prend le relais en cas de désastre — simple à raisonner,
-mais la réplication est *asynchrone*, donc le recovery point (RPO, [System Design Q31](system-design.md#rto-rpo-disaster-recovery-planning)) est tout ce qui
+mais la réplication est *asynchrone*, donc le recovery point (RPO, [System Design Q72](system-design.md#rto-rpo-disaster-recovery-planning)) est tout ce qui
 n'avait pas encore été mirroré, et le failover implique de repointer producers et consumers et de
 choisir où les consumers reprennent, puisque les offsets dans B ne sont *pas* les mêmes nombres
 que dans A (MM2 traduit les offsets commités, imparfaitement ; l'hypothèse sûre est « reprendre
@@ -1168,7 +1168,7 @@ chaque région produit localement et mirrore vers l'autre, avec des topics préf
 (`us.orders`, `eu.orders`) pour éviter les boucles de réplication ; la latence est excellente, mais
 la même entité peut maintenant être mise à jour dans deux régions à la fois, donc il faut une
 stratégie de conflit (propriété de partition par clé entité/région, last-writer-wins par version,
-ou merge de style CRDT) — le compromis CAP ([System Design Q12](system-design.md#cap-theorem-concrete-distributed-system)) appliqué à votre flux d'événements.
+ou merge de style CRDT) — le compromis CAP ([System Design Q37](system-design.md#cap-theorem-concrete-distributed-system)) appliqué à votre flux d'événements.
 **Stretch cluster** (un cluster sur 3 régions, `acks=all` avec rack awareness) donne un RPO nul au
 prix d'une latence cross-region sur *chaque* écriture et d'une exigence stricte d'un RTT
 inter-région faible et stable — approprié pour un cœur de paiements, pas pour de la télémétrie à
@@ -1849,7 +1849,7 @@ void onReminderDue(ReminderDue e) {
   faible, et quand elle se rétablit elle est immédiatement écrasée par le backlog plus les retries —
   une **retry storm**. Comme toutes les instances ont échoué au même instant, leurs tentatives de
   retry sont elles aussi synchronisées. Vérifier : pas de backoff, pas de jitter, pas de plafond de
-  tentatives, requeue avec `requeue=true` à chaque échec, et pas de circuit breaker ([Spring Q39](spring-architecture.md#circuit-breaker-pattern-service-need)).
+  tentatives, requeue avec `requeue=true` à chaque échec, et pas de circuit breaker ([Spring Q98](spring-architecture.md#circuit-breaker-pattern-service-need)).
 - **Exemple :**
 
   ```java

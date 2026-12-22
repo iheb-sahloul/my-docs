@@ -71,7 +71,7 @@ ps -o rss= -p <pid>                        # mémoire résidente (Ko)
 ```
 
 Pourquoi c'est léger : ni JIT, ni métadonnées de classes, ni profileur à l'exécution, code mort supprimé au build, état
-initialisé au build. Compromis : débit maximal inférieur sauf avec la PGO. Détails : [Java Core & JVM](../interviews/java-core-jvm.md) Q39-Q40.
+initialisé au build. Compromis : débit maximal inférieur sauf avec la PGO. Détails : [Java Core & JVM](../interviews/java-core-jvm.md#native-images-little-memory-start) Q93, Q94.
 
 ### Logs du GC
 

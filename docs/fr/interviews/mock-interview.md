@@ -30,11 +30,19 @@ et visibilité.
 
 ### React & TypeScript
 
-- [ ] Je sais expliquer ce qu'est une closure périmée (stale closure) dans `useEffect`, et la corriger avec le tableau de dépendances. ([Q10](react-typescript.md#stale-closure-useeffect-dependency-array))
-- [ ] Je sais expliquer comment les `key` pilotent la réconciliation des listes, et ce qui casse avec des clés d'index. ([Q12](react-typescript.md#react-re-render-keys-affect))
-- [ ] Je sais expliquer pourquoi `React.memo` ne fait parfois silencieusement rien. ([Q13](react-typescript.md#react-memo-help-sometimes-silently))
-- [ ] Je sais expliquer pourquoi copier une prop dans le state via `useEffect` est un anti-pattern, et quoi faire à la place. ([Q17](react-typescript.md#copying-prop-local-state-via))
-- [ ] Je sais expliquer ce que les error boundaries interceptent et ce qu'elles n'interceptent pas. ([Q22](react-typescript.md#react-error-boundaries-catch-explicitly))
+- [ ] Je sais expliquer ce qu'est une closure périmée (stale closure) dans `useEffect`, et la corriger avec le tableau de dépendances. ([Q40](react-typescript.md#stale-closure-useeffect-dependency-array))
+- [ ] Je sais expliquer comment les `key` pilotent la réconciliation des listes, et ce qui casse avec des clés d'index. ([Q28](react-typescript.md#react-re-render-keys-affect))
+- [ ] Je sais expliquer pourquoi `React.memo` ne fait parfois silencieusement rien. ([Q64](react-typescript.md#react-memo-help-sometimes-silently))
+- [ ] Je sais expliquer pourquoi copier une prop dans le state via `useEffect` est un anti-pattern, et quoi faire à la place. ([Q41](react-typescript.md#copying-prop-local-state-via))
+- [ ] Je sais expliquer ce que les error boundaries interceptent et ce qu'elles n'interceptent pas. ([Q60](react-typescript.md#react-error-boundaries-catch-explicitly))
+
+### Angular & TypeScript
+
+- [ ] Je sais expliquer pourquoi modifier un tableau dans un signal ne met pas l'écran à jour. ([S5](angular-typescript.md#signal-mutation-stale-view))
+- [ ] Je sais expliquer ce qui déclenche la détection de changements d'un composant `OnPush`. ([Q60](angular-typescript.md#change-detection-onpush))
+- [ ] Je sais trouver et corriger une fuite d'abonnements qui grossit à chaque navigation. ([S7](angular-typescript.md#subscription-leak))
+- [ ] Je sais expliquer pourquoi `switchMap` corrige des résultats de recherche périmés. ([S9](angular-typescript.md#search-race-condition))
+- [ ] Je sais expliquer pourquoi un guard de route n'est pas un contrôle de sécurité. ([S14](angular-typescript.md#guard-is-not-security))
 
 ### Messaging
 
@@ -47,31 +55,31 @@ et visibilité.
 
 ### Docker, Kubernetes & DevOps
 
-- [ ] Je sais expliquer les premières commandes `kubectl`, dans l'ordre, pour un pod en échec. ([Q7](fullstack-devops-k8s.md#pod-isn-working-first-kubectl))
-- [ ] Je sais expliquer un conteneur qui sort avec le code 137, de bout en bout. ([Q18](fullstack-devops-k8s.md#diagnosing-docker-container-exits-code))
-- [ ] Je sais expliquer les probes liveness vs readiness vs startup et ce qui arrive quand elles sont mal réglées. ([Q20](fullstack-devops-k8s.md#kubernetes-liveness-readiness-startup-probes))
-- [ ] Je sais expliquer un rolling update avec `maxSurge`/`maxUnavailable` et l'arrêt gracieux. ([Q23](fullstack-devops-k8s.md#kubernetes-rolling-update-maxsurge-maxunavailable))
-- [ ] Je sais expliquer blue-green vs canary vs rolling, et quand utiliser chacun. ([Q30](fullstack-devops-k8s.md#compare-blue-green-canary-rolling))
-- [ ] Je sais expliquer comment les SLO et error budgets pilotent les décisions de release. ([Q38](fullstack-devops-k8s.md#slos-error-budgets-drive-release))
+- [ ] Je sais expliquer les premières commandes `kubectl`, dans l'ordre, pour un pod en échec. ([Q49](fullstack-devops-k8s.md#pod-isn-working-first-kubectl))
+- [ ] Je sais expliquer un conteneur qui sort avec le code 137, de bout en bout. ([Q24](fullstack-devops-k8s.md#diagnosing-docker-container-exits-code))
+- [ ] Je sais expliquer les probes liveness vs readiness vs startup et ce qui arrive quand elles sont mal réglées. ([Q40](fullstack-devops-k8s.md#kubernetes-liveness-readiness-startup-probes))
+- [ ] Je sais expliquer un rolling update avec `maxSurge`/`maxUnavailable` et l'arrêt gracieux. ([Q43](fullstack-devops-k8s.md#kubernetes-rolling-update-maxsurge-maxunavailable))
+- [ ] Je sais expliquer blue-green vs canary vs rolling, et quand utiliser chacun. ([Q50](fullstack-devops-k8s.md#compare-blue-green-canary-rolling))
+- [ ] Je sais expliquer comment les SLO et error budgets pilotent les décisions de release. ([Observabilité Q14](observability.md#slos-error-budgets-drive-release))
 
 ### API, sécurité & persistance (approfondissement)
 
-- [ ] Je sais expliquer l'idempotence REST et pourquoi `POST` nécessite une clé d'idempotence. ([Q11](fullstack-devops-k8s.md#idempotency-rest-api-post-need))
-- [ ] Je sais expliquer pourquoi CORS échoue dans le navigateur mais pas avec curl, et comment fonctionne le preflight. ([Q13](fullstack-devops-k8s.md#browser-request-fail-cors-error))
-- [ ] Je sais expliquer les compromis entre JWT dans `localStorage`, cookie `HttpOnly` et session serveur. ([Q14](fullstack-devops-k8s.md#jwt-localstorage-jwt-httponly-cookie))
-- [ ] Je sais expliquer lire la sortie d'`EXPLAIN ANALYZE` et trouver l'index manquant. ([Q24](persistence-sql-postgres.md#read-analyze-output-diagnose-slow))
-- [ ] Je sais expliquer les niveaux d'isolation et l'anomalie que chacun empêche. ([Q25](persistence-sql-postgres.md#name-transaction-isolation-levels-anomalies))
-- [ ] Je sais expliquer ajouter une colonne `NOT NULL` à une table de 50 M de lignes sans interruption. ([Q47](persistence-sql-postgres.md#safely-add-null-column-50))
-- [ ] Je sais expliquer ce que résolvent les virtual threads et leurs limites. ([Q52](java-core-jvm.md#problem-virtual-threads-project-loom))
-- [ ] Je sais expliquer choisir entre G1, ZGC et Shenandoah pour un service sensible à la latence. ([Q55](java-core-jvm.md#choosing-g1-zgc-shenandoah-latency))
+- [ ] Je sais expliquer l'idempotence REST et pourquoi `POST` nécessite une clé d'idempotence. ([REST API Q18](rest-api.md#idempotency-rest-api-post-need))
+- [ ] Je sais expliquer pourquoi CORS échoue dans le navigateur mais pas avec curl, et comment fonctionne le preflight. ([API REST Q23](rest-api.md#cors-csrf-basics))
+- [ ] Je sais expliquer les compromis entre JWT dans `localStorage`, cookie `HttpOnly` et session serveur. ([Sécurité Q14](security.md#browser-app-store-tokens-bff))
+- [ ] Je sais expliquer lire la sortie d'`EXPLAIN ANALYZE` et trouver l'index manquant. ([Q51](persistence-sql-postgres.md#read-analyze-output-diagnose-slow))
+- [ ] Je sais expliquer les niveaux d'isolation et l'anomalie que chacun empêche. ([Q40](persistence-sql-postgres.md#name-transaction-isolation-levels-anomalies))
+- [ ] Je sais expliquer ajouter une colonne `NOT NULL` à une table de 50 M de lignes sans interruption. ([Q64](persistence-sql-postgres.md#safely-add-null-column-50))
+- [ ] Je sais expliquer ce que résolvent les virtual threads et leurs limites. ([Q80](java-core-jvm.md#problem-virtual-threads-project-loom))
+- [ ] Je sais expliquer choisir entre G1, ZGC et Shenandoah pour un service sensible à la latence. ([Q85](java-core-jvm.md#choosing-g1-zgc-shenandoah-latency))
 
 ### Tests
 
-- [ ] Je sais expliquer mock vs stub vs fake, et ce que je ne mocke jamais. ([Q3](testing.md#mock-stub-fake-spy-each), [Q6](testing.md#mockito-well-never-mock))
-- [ ] Je sais expliquer pourquoi H2 est un piège pour les tests de repository et ce que j'utilise à la place. ([Q8](testing.md#h2-repository-tests))
-- [ ] Je sais expliquer pourquoi une suite de tests Spring devient lente et comment fonctionne le cache de contexte. ([Q9](testing.md#spring-test-suite-slow-make))
-- [ ] Je sais expliquer pourquoi la couverture est un mauvais objectif et ce qu'apporte le mutation testing. ([Q13](testing.md#80-code-coverage-good-target))
-- [ ] Je sais expliquer le contract testing piloté par le consommateur et quand il remplace les tests E2E. ([Q19](testing.md#consumer-driven-contract-testing-worth))
+- [ ] Je sais expliquer mock vs stub vs fake, et ce que je ne mocke jamais. ([Q70](spring-architecture.md#mock-stub-fake-spy-each), [Q73](spring-architecture.md#mockito-well-never-mock))
+- [ ] Je sais expliquer pourquoi H2 est un piège pour les tests de repository et ce que j'utilise à la place. ([Q77](spring-architecture.md#h2-repository-tests))
+- [ ] Je sais expliquer pourquoi une suite de tests Spring devient lente et comment fonctionne le cache de contexte. ([Q78](spring-architecture.md#spring-test-suite-slow-make))
+- [ ] Je sais expliquer pourquoi la couverture est un mauvais objectif et ce qu'apporte le mutation testing. ([Q82](spring-architecture.md#80-code-coverage-good-target))
+- [ ] Je sais expliquer le contract testing piloté par le consommateur et quand il remplace les tests E2E. ([Q87](spring-architecture.md#consumer-driven-contract-testing-worth))
 
 ### Sécurité
 
@@ -83,10 +91,10 @@ et visibilité.
 
 ### Live coding
 
-- [ ] Je suis clarifier → force brute → optimiser → tester à voix haute, sans me taire. ([Q1](coding.md#approach-live-coding-exercise), [S1](coding.md#stuck-halfway-problem-interviewer-silent))
-- [ ] Je sais donner la complexité de ma solution et choisir une complexité cible selon la taille de l'entrée. ([Q2](coding.md#big-o-complexities-know-heart))
-- [ ] Je reconnais les problèmes de hachage, fenêtre glissante, BFS/DFS, tas et DP. ([Q4](coding.md#hash-map-turn-o-n2), [Q8](coding.md#two-pointer-sliding-window-patterns), [Q13](coding.md#bfs-dfs-each-solve-number), [Q15](coding.md#heap-right-tool-solve-top), [Q21](coding.md#dynamic-programming-spot-dp-problem))
-- [ ] Je sais coder un cache LRU et un rate limiter token bucket en Java. ([Q24](coding.md#implement-lru-cache-o-1), [Q26](coding.md#design-code-rate-limiter-class))
+- [ ] Je suis clarifier → force brute → optimiser → tester à voix haute, sans me taire. ([Q1](coding/getting-started.md#approach-live-coding-exercise), [S1](coding/getting-started.md#stuck-halfway-problem-interviewer-silent))
+- [ ] Je sais donner la complexité de ma solution et choisir une complexité cible selon la taille de l'entrée. ([Q2](coding/getting-started.md#big-o-complexities-know-heart))
+- [ ] Je reconnais les problèmes de hachage, fenêtre glissante, BFS/DFS, tas et DP. ([Q7](coding/arrays-strings-hashing.md#hash-map-turn-o-n2), [Q18](coding/two-pointers-windows.md#two-pointer-sliding-window-patterns), [Q38](coding/graphs.md#bfs-dfs-each-solve-number), [Q35](coding/trees-heaps.md#heap-right-tool-solve-top), [Q46](coding/dynamic-programming.md#dynamic-programming-spot-dp-problem))
+- [ ] Je sais coder un cache LRU et un rate limiter token bucket en Java. ([Q52](coding/design-concurrency.md#implement-lru-cache-o-1), [Q54](coding/design-concurrency.md#design-code-rate-limiter-class))
 
 ### Cloud (AWS)
 
@@ -97,13 +105,13 @@ et visibilité.
 
 ### API REST, observabilité & performance
 
-- [ ] Je sais expliquer la pagination keyset vs offset et pourquoi un ordre de tri stable compte. ([S1](rest-api.md#list-endpoint-gets-slower-every))
-- [ ] Je sais expliquer comment `ETag`/`If-Match` évite les mises à jour perdues. ([S4](rest-api.md#concurrent-edits-silently-overwrite))
-- [ ] Je sais expliquer comment faire évoluer une API sans casser les anciens clients mobiles. ([S2](rest-api.md#renamed-field-breaks-mobile-app))
+- [ ] Je sais expliquer la pagination keyset vs offset et pourquoi un ordre de tri stable compte. ([S3](rest-api.md#list-endpoint-gets-slower-every))
+- [ ] Je sais expliquer comment `ETag`/`If-Match` évite les mises à jour perdues. ([S1](rest-api.md#concurrent-edits-silently-overwrite))
+- [ ] Je sais expliquer comment faire évoluer une API sans casser les anciens clients mobiles. ([S7](rest-api.md#renamed-field-breaks-mobile-app))
 - [ ] Je sais expliquer les alertes de burn rate SLO et pourquoi un seuil global de taux d'erreur rate des incidents. ([S2](observability.md#alert-fires-after-users-notice))
 - [ ] Je sais expliquer la cardinalité des labels et pourquoi les IDs ne vont jamais dans les labels de métriques. ([S3](observability.md#prometheus-oom-label-cardinality))
-- [ ] Je sais expliquer la coordinated omission et les modèles de charge ouvert vs fermé. ([S2](performance-load-testing.md#load-test-green-prod-falls-over))
-- [ ] Je sais trouver le vrai goulot quand ajouter des pods n'augmente pas le débit. ([S3](performance-load-testing.md#throughput-plateaus-cpu-idle))
+- [ ] Je sais expliquer la coordinated omission et les modèles de charge ouvert vs fermé. ([Observabilité S7](observability.md#load-test-green-prod-falls-over))
+- [ ] Je sais trouver le vrai goulot quand ajouter des pods n'augmente pas le débit. ([Observabilité S8](observability.md#throughput-plateaus-cpu-idle))
 
 ### Kotlin
 
@@ -129,20 +137,24 @@ et visibilité.
 
 ### System design
 
-- [ ] Je sais expliquer les étapes d'un entretien de system design et comment je répartis les 45 minutes. ([Q1](system-design.md#steps-follow-system-design-interview))
-- [ ] Je sais expliquer le théorème CAP avec un exemple concret. ([Q12](system-design.md#cap-theorem-concrete-distributed-system))
-- [ ] Je sais expliquer comment choisir une shard key, et ce que coûte un mauvais choix. ([Q24](system-design.md#database-shard-key-happens-bad))
-- [ ] Je sais expliquer les stratégies d'écriture/invalidation de cache et leurs compromis. ([Q26](system-design.md#cache-aside-write-write-behind))
-- [ ] Je sais expliquer une estimation de capacité « back-of-envelope » au tableau. ([Q2](system-design.md#back-envelope-numbers-know-heart))
-- [ ] Je sais expliquer concevoir un rate limiter distribué. ([Q43](system-design.md#design-rate-limiter-distributed-system))
+- [ ] Je sais expliquer les étapes d'un entretien de system design et comment je répartis les 45 minutes. ([Q3](system-design.md#steps-follow-system-design-interview))
+- [ ] Je sais expliquer le théorème CAP avec un exemple concret. ([Q37](system-design.md#cap-theorem-concrete-distributed-system))
+- [ ] Je sais expliquer comment choisir une shard key, et ce que coûte un mauvais choix. ([Q40](system-design.md#database-shard-key-happens-bad))
+- [ ] Je sais expliquer les stratégies d'écriture/invalidation de cache et leurs compromis. ([Q27](system-design.md#cache-aside-write-write-behind))
+- [ ] Je sais expliquer une estimation de capacité « back-of-envelope » au tableau. ([Q9](system-design.md#back-envelope-numbers-know-heart))
+- [ ] Je sais expliquer concevoir un rate limiter distribué. ([Q79](system-design.md#design-rate-limiter-distributed-system))
+- [ ] Je sais expliquer ce qui se passe entre la saisie d'une URL et l'affichage de la page. ([Q5](system-design.md#request-journey-dns-ip))
+- [ ] Je sais expliquer les « neuf » de disponibilité, SLA/SLO et comment supprimer un point de défaillance unique. ([Q10](system-design.md#availability-nines-sla-slo))
+- [ ] Je sais expliquer les types de réplication, les modèles de cohérence et les quorums. ([Q36](system-design.md#consistency-models-quorum))
+- [ ] Je sais expliquer file vs publication/abonnement et les garanties de livraison. ([Q46](system-design.md#queue-vs-pubsub-delivery-guarantees))
 
 ### Dev assisté par IA
 
-- [ ] Je sais expliquer la boucle agentique et ce que pilote `stop_reason`. ([Q1](claude-code.md#basic-agentic-loop-stop-reason))
-- [ ] Je sais expliquer prompt engineering vs context engineering. ([Q2](claude-code.md#prompt-engineering-context-engineering-distinction))
-- [ ] Je sais expliquer comment l'injection de prompt est neutralisée structurellement, pas par « ignore les instructions injectées ». ([Q20](claude-code.md#prompt-injection-defeated-structurally-doesn))
-- [ ] Je sais expliquer pourquoi les hooks valent mieux que des instructions de prompt pour les règles strictes. ([Q23](claude-code.md#hooks-better-place-hard-rules))
-- [ ] Je sais expliquer comment évaluer une fonctionnalité LLM au-delà de « ça avait l'air de marcher ». ([Q27](claude-code.md#evaluate-llm-powered-application-quality))
+- [ ] Je sais expliquer la boucle agentique et ce que pilote `stop_reason`. ([Q6](claude-code.md#basic-agentic-loop-stop-reason))
+- [ ] Je sais expliquer prompt engineering vs context engineering. ([Q3](claude-code.md#prompt-engineering-context-engineering-distinction))
+- [ ] Je sais expliquer comment l'injection de prompt est neutralisée structurellement, pas par « ignore les instructions injectées ». ([Q40](claude-code.md#prompt-injection-defeated-structurally-doesn))
+- [ ] Je sais expliquer pourquoi les hooks valent mieux que des instructions de prompt pour les règles strictes. ([Q18](claude-code.md#hooks-better-place-hard-rules))
+- [ ] Je sais expliquer comment évaluer une fonctionnalité LLM au-delà de « ça avait l'air de marcher ». ([Q45](claude-code.md#evaluate-llm-powered-application-quality))
 
 ## Plan sur 3 jours avec durées
 
@@ -152,8 +164,8 @@ et visibilité.
 |------|------|-------|---------|
 | 1 | Échauffement | 30 min | Relire les cheat-sheets Java, Spring et SQL ; repérer les points faibles |
 | 1 | Quiz oral | 90 min | Répondre à voix haute aux quiz Java, Spring, Persistance (2–3 min chacun), te noter |
-| 1 | Live coding | 60 min | Deux problèmes chronométrés : un hachage/two-pointer ([Q4](coding.md#hash-map-turn-o-n2), [Q8](coding.md#two-pointer-sliding-window-patterns)), un de conception ([Q24](coding.md#implement-lru-cache-o-1)) |
-| 2 | Conception | 90 min | Un system design complet en 45 min ([Q1](system-design.md#steps-follow-system-design-interview)), puis comparaison avec la réponse |
+| 1 | Live coding | 60 min | Deux problèmes chronométrés : un hachage/two-pointer ([Q7](coding/arrays-strings-hashing.md#hash-map-turn-o-n2), [Q18](coding/two-pointers-windows.md#two-pointer-sliding-window-patterns)), un de conception ([Q52](coding/design-concurrency.md#implement-lru-cache-o-1)) |
+| 2 | Conception | 90 min | Un system design complet en 45 min ([Q3](system-design.md#steps-follow-system-design-interview)), puis comparaison avec la réponse |
 | 2 | Plateforme | 60 min | Quiz DevOps/K8s, sécurité et tests à voix haute |
 | 3 | Entretien blanc | 60 min | Passage complet avec un ami ou un enregistrement : 2 techniques, 1 coding, 1 system design, tes questions |
 | 3 | Points faibles | 60 min | Relire seulement les points notés sous 2 |

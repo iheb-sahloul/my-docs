@@ -128,7 +128,7 @@ sur `*` transforme un bug dans un petit service en fuite de données de tous les
 Store** en SecureString (moins cher, pour la configuration et les secrets sans rotation), chiffrés avec **KMS**. Le
 rôle du workload n'a le droit de lire que ses propres secrets. Ils arrivent à l'application via les `secrets` de la task
 definition ECS, l'External Secrets Operator ou le Secrets Store CSI driver de Kubernetes
-([Full Stack Q41](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes)), ou Spring Cloud AWS qui les lit au démarrage. Mieux encore, supprimez le
+([Full Stack Q54](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes)), ou Spring Cloud AWS qui les lit au démarrage. Mieux encore, supprimez le
 secret : l'**authentification IAM de RDS** utilise le rôle au lieu d'un mot de passe.
 
 **Exemple :**
@@ -171,7 +171,7 @@ minute), et aucune dépendance mono-AZ comme une NAT Gateway unique. Il protège
 peu. Le **multi-région** protège contre une panne régionale ou répond à des exigences de résidence des données, mais il
 est coûteux et complexe : réplication des données (Aurora Global Database, tables globales DynamoDB), bascule DNS avec
 les health checks Route 53, et les écritures dans deux régions amènent des conflits. Choisissez selon les RTO/RPO dont
-le métier a vraiment besoin ([System Design Q31](system-design.md#rto-rpo-disaster-recovery-planning)) : souvent, des sauvegardes plus une infrastructure
+le métier a vraiment besoin ([System Design Q72](system-design.md#rto-rpo-disaster-recovery-planning)) : souvent, des sauvegardes plus une infrastructure
 as code capable de tout reconstruire dans une autre région (pilot light) suffisent.
 
 **Exemple :**

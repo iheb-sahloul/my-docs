@@ -33,7 +33,7 @@ import anthropic
 client = anthropic.Anthropic()          # lit ANTHROPIC_API_KEY dans l'environnement, ne codez jamais les clés en dur
 
 resp = client.messages.create(
-    model="claude-sonnet-5-5",
+    model="claude-sonnet-5-6",
     max_tokens=1024,
     system="You are a code reviewer. Answer in JSON.",
     messages=[{"role": "user", "content": "Review: def add(a,b): return a-b"}],
@@ -171,101 +171,10 @@ while not done and steps < MAX:
 
 ## 6. Étapes de construction, Claude Code
 
-### 6.1 Skill (instructions réutilisables + scripts optionnels)
+Les constructions pas à pas se trouvent dans le module d'entretien, pour n'avoir qu'une copie à tenir à jour :
 
-Un skill est un dossier que le modèle charge **à la demande** quand sa `description` correspond à la tâche. Seuls le nom et la description restent dans le contexte ; le corps se charge au déclenchement (contexte bon marché).
-
-1. Choisissez une tâche répétable (notes de version, checklist de revue de PR, conventions de migration de BD).
-2. Créez le dossier : `.claude/skills/<name>/` pour le projet ou `~/.claude/skills/<name>/` en personnel.
-3. Écrivez `SKILL.md` :
-
-```markdown
----
-name: db-migration
-description: Use when writing or reviewing a Flyway/Liquibase migration. Covers naming, backward-compatible changes, and lock-safe DDL.
----
-
-# DB migration rules
-1. File name `V<yyyyMMddHHmm>__<what>.sql`.
-2. Never rename/drop a column in the same release as the code change (expand → migrate → contract).
-3. Create indexes with `CREATE INDEX CONCURRENTLY`.
-See [checklist](checklist.md). Run `scripts/lint.sh <file>` before finishing.
-```
-
-4. Ajoutez éventuellement `checklist.md`, `templates/`, `scripts/` à côté (référencés depuis `SKILL.md`, chargés seulement si besoin).
-5. Testez : demandez une tâche censée le déclencher (`/db-migration` ou langage naturel). S'il ne se déclenche pas, **réécrivez la `description`** (c'est le déclencheur). S'il se déclenche à tort, rendez-la plus étroite.
-6. Committez-le dans git pour que l'équipe le partage.
-
-Conseils : la description dit *quoi* et *quand* ; gardez `SKILL.md` court, poussez le détail dans des fichiers liés ; travail déterministe → un script, pas de la prose.
-
-### 6.2 Subagent (worker spécialisé avec son propre contexte)
-
-Tourne dans une **fenêtre de contexte séparée** avec son propre prompt système et des outils restreints, puis ne renvoie qu'un résumé. Utilisez-le pour isoler un travail bruyant (grosses recherches, analyse de logs), pour exécuter des tâches en parallèle, ou pour imposer un rôle aux permissions limitées.
-
-1. Créez `.claude/agents/<name>.md` (projet) ou `~/.claude/agents/<name>.md` (personnel), ou utilisez `/agents`.
-2. Écrivez le frontmatter + le prompt système :
-
-```markdown
----
-name: security-reviewer
-description: Use proactively after code changes to review for injection, authz, and secret-handling issues. Read-only.
-tools: Read, Grep, Glob        # liste blanche ; à omettre pour hériter de tous les outils
-model: sonnet                  # ou haiku pour bon marché/rapide, opus pour le difficile
----
-
-You are a security reviewer. Review only the changed files (`git diff`).
-Report findings as: severity, file:line, issue, fix. Do not modify files.
-If nothing found, say so explicitly.
-```
-
-3. Invocation : automatique (Claude fait correspondre la `description`), par son nom (« use the security-reviewer agent on this diff »), ou depuis un autre agent.
-4. Règles de conception : un seul rôle clair par subagent ; outils au moindre privilège ; une `description` précise (elle pilote la délégation) ; précisez le **format de sortie** car le parent ne voit que le message final ; les subagents ne voient pas la conversation du parent, donc passez le contexte nécessaire dans la tâche.
-
-### 6.3 Plugin (empaqueter et distribuer)
-
-Un plugin regroupe skills, subagents, commandes slash, hooks et serveurs MCP pour qu'une équipe les installe en une commande.
-
-1. Structure :
-
-```text
-my-plugin/
-├── .claude-plugin/
-│   └── plugin.json          # manifeste (seul ce fichier va dans .claude-plugin/)
-├── skills/db-migration/SKILL.md
-├── agents/security-reviewer.md
-├── commands/review.md       # /my-plugin:review
-├── hooks/hooks.json         # automatisation déterministe
-└── .mcp.json                # serveurs MCP
-```
-
-2. Manifeste :
-
-```json
-{
-  "name": "my-plugin",
-  "version": "1.0.0",
-  "description": "Team conventions: migrations + security review",
-  "author": { "name": "Your Team" }
-}
-```
-
-3. Test en local : `claude --plugin-dir ./my-plugin`, puis essayez chaque composant.
-4. Distribuez via une **marketplace** (un dépôt git avec `.claude-plugin/marketplace.json` listant les plugins) :
-
-```json
-{
-  "name": "team-marketplace",
-  "owner": { "name": "Your Team" },
-  "plugins": [ { "name": "my-plugin", "source": "./my-plugin", "description": "Team conventions" } ]
-}
-```
-
-5. Les utilisateurs installent : `/plugin marketplace add <org>/<repo>` puis `/plugin install my-plugin@team-marketplace`.
-6. Incrémentez `version` à chaque release. Relisez les plugins tiers avant de les installer (ils exécutent du code et des hooks).
-
-### 6.4 Hooks (garde-fous déterministes)
-
-Commandes shell lancées par le harness sur des événements (`PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`...), configurées dans `settings.json` ou le `hooks.json` d'un plugin. Utilisez-les pour ce qui doit **toujours** arriver (formater après édition, bloquer `rm -rf`, lancer les tests) ; les instructions d'un prompt sont consultatives, les hooks sont appliqués.
+- [Skill](../interviews/claude-code.md#claude-code-skills-skill-md-example), [commande slash](../interviews/claude-code.md#claude-code-slash-commands-custom), [sous-agent](../interviews/claude-code.md#claude-code-custom-subagent-definition), [plugin et marketplace](../interviews/claude-code.md#claude-code-plugins-packaging), [hooks](../interviews/claude-code.md#hooks-better-place-hard-rules)
+- [Mini-projet pratique](../interviews/claude-code.md#topic-mini-project) : tout cela, l'un après l'autre, sur un service Spring Boot
 
 ### 6.5 Votre propre agent (Agent SDK ou API brute)
 
@@ -301,19 +210,7 @@ def run_agent(task, tools, max_steps=15):
 
 ## 7. Lequel me faut-il ?
 
-| Besoin | Choisir |
-|---|---|
-| **Instructions/conventions** réutilisables, chargées quand pertinent | **Skill** |
-| Contexte isolé, travail parallèle, permissions restreintes, rôle spécialisé | **Subagent** |
-| Connecter un système/API/base externe à n'importe quel client | **Serveur MCP** |
-| Quelque chose qui doit arriver à chaque fois, sans exception | **Hook** |
-| Règles de projet permanentes (commandes de build, style de code) | `CLAUDE.md` |
-| Prompt raccourci que vous tapez (`/review`) | Commande slash |
-| Partager tout ce qui précède avec une équipe | **Plugin** (+ marketplace) |
-| Votre propre produit nécessitant de l'autonomie | **Agent** (Agent SDK) |
-| Réponses à partir de docs privés/changeants | **RAG** |
-
-`CLAUDE.md` est chargé à chaque session (gardez-le court : commandes de build/test, architecture, conventions, pièges). Les skills se chargent à la demande, donc mettez-y les procédures occasionnelles ou longues.
+Voir le [tableau comparatif et le diagramme de décision](../interviews/claude-code.md#claude-code-which-extension). Hors Claude Code : votre propre produit qui a besoin d'autonomie relève d'un **agent** (Agent SDK) ; répondre à partir de documents privés ou changeants relève du **RAG**.
 
 ## 8. Habitudes de travail et sécurité
 
@@ -355,7 +252,7 @@ def run_agent(task, tools, max_steps=15):
 - **Colonne `NOT NULL` sur une table de 200M lignes.** Demandez un plan expand/contract avec un rollback par étape, puis vérifiez-le : colonne nullable, backfill par lots, contrainte `NOT VALID`, puis `VALIDATE`. Exécutez-le en staging ; Claude ne touche jamais la production.
 - **Migration `javax` → `jakarta`.** Utilisez un outil à recettes (OpenRewrite) pour la partie déterministe, et Claude pour les erreurs de compilation et de tests restantes, dans un worktree avec un module par commit.
 
-**À ne pas déléguer :** la logique d'authentification, de paiement et de cryptographie sans relecture d'expert, les exigences floues, tout ce que vous ne pouvez pas vérifier, l'accès à la production, les secrets et les données clients. Pour y répondre en entretien, voir [Ingénierie IA & Claude Code R4](../interviews/claude-code.md#use-claude-code-day-to-day).
+**À ne pas déléguer :** la logique d'authentification, de paiement et de cryptographie sans relecture d'expert, les exigences floues, tout ce que vous ne pouvez pas vérifier, l'accès à la production, les secrets et les données clients. Pour y répondre en entretien, voir [Ingénierie IA & Claude Code R3](../interviews/claude-code.md#use-claude-code-day-to-day).
 
 ## 9. Glossaire
 

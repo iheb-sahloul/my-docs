@@ -1,20 +1,177 @@
 # Design Patterns
 
-## 🟢 Fundamentals
+Read it top to bottom: each group builds on the one before. 🟢 learn first · 🟡 senior trap or nuance · 🔴 open design
+discussion. You do not need to memorise every pattern: know the **problem** each one solves.
 
-### Design principles (SOLID)
+## 1. Basics
 
-#### Q1. What are the SOLID principles, with a code example for each? {#solid-principles}
-**Answer:** Five object-oriented design principles that make code changeable without breaking what exists. They are not
-laws: you apply them to reduce the cost of change, and you stop when the abstraction serves no purpose.
+The ideas every pattern is built on. Read all of them before the patterns, starting with coupling and cohesion.
 
-| Letter | Principle | In one sentence |
+### Q1. 🟢 What is a design pattern, and what are the three GoF families? {#what-is-design-pattern}
+
+**In one sentence:** a design pattern is a named, reusable way to solve a problem that keeps coming back in code.
+
+**Everyday analogy:** a cooking technique. "Braise it" is not a full recipe, but every cook knows what you mean.
+
+**The problem:** without shared names, you explain the same design from scratch in every discussion, and each developer
+reinvents it with its own bugs.
+
+**The three families** come from the 1994 book by the "Gang of Four" (**GoF**, its four authors), which lists 23 patterns:
+
+| Family | Question it answers | Examples |
+|---|---|---|
+| **Creational** | How do I **create** objects? | Singleton, Factory, Builder |
+| **Structural** | How do I **assemble** objects? | Adapter, Decorator, Facade |
+| **Behavioral** | How do objects **talk and share work**? | Strategy, Observer, State |
+
+**Example:** you already use three of them in plain Java:
+
+```java
+var sb = new StringBuilder().append("a").append("b");       // close to Builder
+var in = new BufferedInputStream(new FileInputStream(f));   // Decorator
+names.sort(Comparator.reverseOrder());                      // Strategy
+```
+
+**Trap:** a pattern is a tool, not a goal. Start with the simplest code, and use a pattern when you actually feel the
+problem it solves.
+
+### Q2. 🟢 What are coupling and cohesion? {#coupling-cohesion}
+
+**In one sentence:** **coupling** is how much one class depends on another; **cohesion** is how well the things inside
+one class belong together. Aim for **low coupling, high cohesion**.
+
+**Everyday analogy:** a lamp with a plug (low coupling: swap it in seconds) versus a lamp wired into the wall. A toolbox
+holding only electrician tools has high cohesion; a junk drawer has low cohesion.
+
+**The problem:** with high coupling, one change breaks distant code. With low cohesion, a class changes for unrelated
+reasons and nobody knows where logic lives.
+
+**Example:**
+
+```java
+// Bad: tightly coupled to MySQL and SMTP, and doing unrelated jobs
+class OrderManager {
+    MySqlDatabase db = new MySqlDatabase();
+    void save(Order o) { db.insert(o); }
+    void sendEmail(Order o) { /* SMTP code */ }
+    String toPdf(Order o) { /* PDF code */ return ""; }
+}
+
+// Better: one job per class, depending on an interface
+class OrderService {
+    private final OrderRepository repo;           // interface: MySQL, Postgres, in-memory
+    OrderService(OrderRepository repo) { this.repo = repo; }
+    void place(Order o) { repo.save(o); }
+}
+```
+
+**Trap:** zero coupling is impossible. Depending on `String` or `List` is fine; depend loosely on what is **likely to
+change** (database, external API, business rules).
+
+### Q3. 🟢 What do DRY, KISS and YAGNI mean? {#dry-kiss-yagni}
+
+| Rule | Plain meaning | Everyday analogy |
+|---|---|---|
+| **DRY**: Don't Repeat Yourself | each business rule is written in **one** place | one master calendar, not three that disagree |
+| **KISS**: Keep It Simple | pick the simplest design that works | a door handle, not a motorised door |
+| **YAGNI**: You Aren't Gonna Need It | do not build for a need you only imagine | do not buy a bus because you might have six children |
+
+**Example:**
+
+```java
+// DRY: the VAT rule lives once
+static final BigDecimal VAT = new BigDecimal("0.20");
+BigDecimal withVat(BigDecimal net) { return net.add(net.multiply(VAT)); }
+
+// KISS: no VatStrategyFactory for a single fixed rate
+// YAGNI: no "currency plugin system" while the shop only sells in euros
+```
+
+**Trap:** DRY is about **knowledge**, not identical-looking lines. Two rules that happen to have the same code today
+(VAT on goods, a commission of 20%) will change separately: merging them couples them.
+
+### Q4. 🟢 What does "program to an interface, not an implementation" mean? {#program-to-interface}
+
+**In one sentence:** declare variables and parameters with the **most general type that does the job**, so the concrete
+class can change without touching the caller.
+
+**Everyday analogy:** a wall socket. Your laptop only cares about the socket's shape, not which power station is behind it.
+
+**The problem:** code that names a concrete class everywhere must be edited everywhere when that class is replaced.
+
+**Example:**
+
+```java
+interface MessageSender { void send(String to, String text); }
+class SmsSender implements MessageSender { public void send(String to, String text) { /* ... */ } }
+class EmailSender implements MessageSender { public void send(String to, String text) { /* ... */ } }
+
+class Alerts {
+    private final MessageSender sender;                       // not "EmailSender"
+    Alerts(MessageSender sender) { this.sender = sender; }
+    void warn(String user) { sender.send(user, "Low balance"); }
+}
+```
+
+**You already use it:** `List<String> names = new ArrayList<>();` — the rest of the code only knows `List`.
+
+```mermaid
+classDiagram
+  class MessageSender {
+    <<interface>>
+    send(to, text)
+  }
+  Alerts --> MessageSender
+  MessageSender <|.. SmsSender
+  MessageSender <|.. EmailSender
+```
+
+**Trap:** an interface with a single implementation, "just in case", is noise. See [Q50](#design-pattern-engineering-right-call).
+
+### Q5. 🟢 What does "favor composition over inheritance" mean? {#composition-over-inheritance}
+
+**In one sentence:** **composition** ("has a") means a class holds another object and uses it; **inheritance** ("is a")
+means it extends a class. Prefer "has a".
+
+**Everyday analogy:** a car **has** an engine. You can change the engine without building a new species of car.
+
+**The problem:** a subclass is glued to its parent: a change in the parent can break it, and combining features needs one
+subclass per combination.
+
+**Example:**
+
+```java
+// Inheritance: a Stack IS an ArrayList, so anyone can insert in the middle and break it
+class BadStack<T> extends ArrayList<T> { void push(T t) { add(t); } }
+
+// Composition: a Stack HAS a list, and exposes only what a stack does
+class GoodStack<T> {
+    private final Deque<T> items = new ArrayDeque<>();
+    void push(T t) { items.push(t); }
+    T pop() { return items.pop(); }
+}
+```
+
+**You already use it:** `java.util.Stack extends Vector` is the JDK's own example of this mistake.
+
+**Trap:** inheritance is still right for a true "is a" where the child keeps every promise of the parent (see L in
+[Q6](#solid-principles)). Many patterns (Strategy, Decorator, State) are composition applied to a specific problem.
+
+### Q6. 🟢 What are the SOLID principles, with a code example for each? {#solid-principles}
+
+**In one sentence:** five rules that make code easier to change without breaking what already works.
+
+| Letter | Principle | In plain words |
 |---|---|---|
 | **S** | Single Responsibility | a class has **one reason to change** |
-| **O** | Open/Closed | open for extension, closed for modification: add behavior without rewriting existing code |
-| **L** | Liskov Substitution | a subclass must be able to replace its base class without changing the expected behavior |
-| **I** | Interface Segregation | several small, focused interfaces rather than one big one |
-| **D** | Dependency Inversion | depend on **abstractions**, not implementations; dependency injection is the tool |
+| **O** | Open/Closed | add behavior by adding code, not by editing working code |
+| **L** | Liskov Substitution | a subclass can stand in for its parent without surprises |
+| **I** | Interface Segregation | several small interfaces rather than one big one |
+| **D** | Dependency Inversion | business code depends on **interfaces**, not on technical details |
+
+**Everyday analogy:** S: a chef cooks, a cashier takes money. O: add an app to your phone without opening the phone.
+L: any AA battery works in the remote. I: a TV remote without the washing-machine buttons. D: the lamp depends on the
+socket, not on the power station.
 
 **Example:**
 
@@ -24,95 +181,207 @@ laws: you apply them to reduce the cost of change, and you stop when the abstrac
 class OrderService {
     void place(Order o) { price(o); repo.save(o); mailer.send(o); }   // three reasons to change
 }
-// Better: PricingService, OrderRepository, NotificationService; OrderService orchestrates
+// Better: PricingService, OrderRepository, NotificationService; OrderService only coordinates
 
 // O: add behavior without touching existing code
 interface DiscountPolicy { BigDecimal apply(BigDecimal amount); }
 class VipDiscount implements DiscountPolicy { public BigDecimal apply(BigDecimal a) { return a.multiply(new BigDecimal("0.90")); } }
-class BlackFridayDiscount implements DiscountPolicy { /* new class, nothing else to modify */ }
-// Bad: an if/else if (type.equals("VIP")) ... modified for every new discount (see Strategy, Q9)
+class BlackFridayDiscount implements DiscountPolicy { /* a new class, nothing else to edit */ }
+// Bad: if (type.equals("VIP")) ... else if ... edited for every new discount
 
-// L: the base class contract must remain valid
+// L: the parent's promise must stay true
 class Rectangle { void setWidth(int w) { this.w = w; } void setHeight(int h) { this.h = h; } int area() { return w * h; } }
 class Square extends Rectangle {
-    @Override void setWidth(int w)  { this.w = w; this.h = w; }   // breaks the contract: changing width changes height
+    @Override void setWidth(int w) { this.w = w; this.h = w; }   // surprise: changing width changes height
 }
-// rect.setWidth(5); rect.setHeight(4); area() == 20 -> wrong with a Square (16)
-// Fix: do not make Square extend Rectangle (a Shape interface with area())
+// setWidth(5); setHeight(4); you expect area() == 20, a Square gives 16
+// Fix: Square does not extend Rectangle; both implement a Shape interface with area()
 
 // I: do not force a class to implement what it does not use
 interface Worker { void work(); void eat(); }   // a Robot has no use for eat()
 interface Workable { void work(); }
 interface Feedable { void eat(); }              // Human implements both, Robot only Workable
 
-// D: depend on the abstraction, the implementation is injected
+// D: depend on the interface, receive the implementation from outside
 class PaymentService {
-    private final PaymentGateway gateway;                    // interface
-    PaymentService(PaymentGateway gateway) { this.gateway = gateway; }   // injected (Spring, or by hand in a test)
+    private final PaymentGateway gateway;                              // interface
+    PaymentService(PaymentGateway gateway) { this.gateway = gateway; }
 }
 ```
 
-**Pitfalls:**
-- Applying **O** everywhere produces useless hierarchies: an abstraction is justified at the second variant, not the
-  first (see S4, the plugin abstraction with a single implementation).
-- **L** is most often violated by a subclass that throws `UnsupportedOperationException` or strengthens a precondition
-  (`Collections.unmodifiableList` is the JDK example).
-- **D** is not "inject with Spring": the direction of the dependency is what matters (the high level owns the
-  interface). Injection is only the mechanism.
+**Trap:**
 
-### Creational patterns
+- Applying **O** everywhere creates useless hierarchies: add the abstraction at the second variant, not the first (see S4).
+- **L** is most often broken by a subclass that throws `UnsupportedOperationException`
+  (`Collections.unmodifiableList(...).add(...)` is the JDK example).
+- **D** is not "inject with Spring". What matters is that the business code **owns** the interface; injection is only how
+  the implementation arrives.
 
-#### Q2. What problem does Singleton actually solve, and how do you implement it thread-safely in Java? {#problem-singleton-solve-implement-thread}
-**Answer:** Singleton guarantees a class has exactly one instance and gives a single global access
-point to it — appropriate for something that is genuinely unique in the process: a logging
-facade, a configuration registry, a connection pool wrapper. A naive `if (instance == null)
-instance = new Foo();` is not thread-safe: two threads can both pass the null check before either
-assigns, producing two instances. The idiomatic thread-safe Java implementations are (1) an
-**eager** `static final` field (JVM class-loading guarantees are the safety net, at the cost of
-always constructing it even if never used), (2) the **Bill Pugh / static inner holder class**
-idiom (lazy, thread-safe, no synchronization overhead — the holder class is only loaded on first
-access), or (3) a single-element **enum** (Joshua Bloch's recommendation — the JVM guarantees
-enum instances are created exactly once and it's serialization-safe for free).
+### Q7. 🟢 What is Dependency Injection, and why does it matter? {#dependency-injection}
+
+**In one sentence:** a class does not create the objects it needs; someone hands them to it, usually through the
+constructor.
+
+**Everyday analogy:** a surgeon does not go and buy a scalpel mid-operation; it is handed to them.
+
+**The problem:** `new StripeClient()` inside a service means you cannot replace it, and a test would call the real Stripe.
 
 **Example:**
 
 ```java
-// Bill Pugh idiom: lazy, thread-safe, no synchronized block on every call.
-public class ConfigRegistry {
-    private ConfigRegistry() {}
-    private static class Holder {
-        static final ConfigRegistry INSTANCE = new ConfigRegistry();
-    }
-    public static ConfigRegistry getInstance() { return Holder.INSTANCE; }
+// Bad: the dependency is hidden and fixed
+class Checkout {
+    private final StripeClient stripe = new StripeClient();
 }
 
-// Enum idiom: shortest correct form, immune to reflection and serialization attacks.
-public enum ConfigRegistryEnum {
+// Good: injected
+class Checkout {
+    private final PaymentGateway gateway;
+    Checkout(PaymentGateway gateway) { this.gateway = gateway; }
+}
+
+new Checkout(new StripeGateway());   // production
+new Checkout(new FakeGateway());     // test, no network
+```
+
+**You already use it:** Spring creates your beans and passes them to constructors. The framework doing this is called an
+**IoC container** (Inversion of Control: it controls creation instead of your code).
+
+```mermaid
+flowchart LR
+  Container[Spring container] -->|creates| G[StripeGateway]
+  Container -->|passes it to| C[Checkout]
+```
+
+**Trap:** field injection (`@Autowired` on a field) hides dependencies and blocks `final`. Use the constructor; ten
+constructor parameters is a sign the class does too much.
+
+## 2. Creational patterns
+
+They control **how objects get created**, so callers do not depend on construction details. Learn factories and Builder
+first: you will meet them every day.
+
+### Q8. 🟢 What problem does Singleton solve, and how do you implement it thread-safely in Java? {#problem-singleton-solve-implement-thread}
+
+**In one sentence:** a class that has exactly **one instance**, reachable from everywhere.
+
+**Everyday analogy:** a country has one central bank; you do not open a new one each time you need it.
+
+**The problem:** some things are unique in a program (a configuration registry, a connection pool). Two copies would
+disagree or waste resources.
+
+**Example:** the naive `if (instance == null) instance = new Foo();` is **not** thread-safe: two threads can both see
+`null` and create two objects. Use one of these:
+
+```java
+// 1. Enum: the shortest correct form; also safe against reflection and serialization
+public enum ConfigRegistry {
     INSTANCE;
-    public void reload() { /* ... */ }
+    public String get(String key) { /* ... */ return null; }
 }
+
+// 2. Holder class: created only on first use, no locking
+public class ConnectionSettings {
+    private ConnectionSettings() {}
+    private static class Holder { static final ConnectionSettings INSTANCE = new ConnectionSettings(); }
+    public static ConnectionSettings getInstance() { return Holder.INSTANCE; }
+}
+
+// 3. Eager: simplest, always created
+public class Clock { public static final Clock INSTANCE = new Clock(); private Clock() {} }
 ```
 
-**Why it's a trap:** double-checked locking without `volatile` on the field is a classic wrong
-answer that "looks" correct — without `volatile`, another thread can observe a partially
-constructed object due to instruction reordering. If double-checked locking is used at all, the
-field must be `private static volatile Foo instance;`.
+**You already use it:** `Runtime.getRuntime()`. A Spring bean is "one instance **per container**", without the global
+access.
 
-*See also:* [Java Q46](java-core-jvm.md#name-thread-safe-singleton-implementation) for the JVM mechanics: class loading, and why `enum` also survives reflection and deserialization.
+**Trap:** double-checked locking without `volatile` looks right and is wrong: another thread can see a half-built object.
+If you use it, the field must be `private static volatile Foo instance;`. See
+[Java Q74](java-core-jvm.md#name-thread-safe-singleton-implementation) for the JVM mechanics, and read
+[Q9](#many-senior-engineers-treat-singleton) before using a Singleton at all.
 
-#### Q3. What's the actual difference between Factory Method and Abstract Factory? {#factory-method-abstract-factory}
-**Answer:** **Factory Method** is a single method — often overridden in a subclass — that creates
-one kind of object, letting subclasses decide which concrete type to instantiate while the caller
-depends only on the return type's interface. **Abstract Factory** is a step up: an interface
-exposing *several* factory methods that together produce a **family of related objects** meant to
-be used together, guaranteeing the caller never accidentally mixes objects from incompatible
-families. The distinguishing question in an interview isn't "which one creates objects" (both do)
-but "does the caller need one product, or a consistent family of several products together."
+### Q9. 🟡 Why do many senior engineers treat Singleton as an anti-pattern? {#many-senior-engineers-treat-singleton}
+
+**In one sentence:** it is a **global variable** with a nicer name. (An **anti-pattern** is a common solution that
+usually causes more problems than it solves.)
+
+**Everyday analogy:** a shared office whiteboard: anyone can change it, and you never know who did.
+
+**The problem:** the dependency is **invisible** in the constructor, you **cannot replace** it in a test, and its state
+**leaks between tests** running in the same JVM, so tests fail randomly (see S1).
 
 **Example:**
 
 ```java
-// Factory Method: one product, decided by the subclass.
+// Hidden dependency
+class ReportGenerator {
+    void generate() { String key = ConfigRegistry.INSTANCE.get("api.key"); }
+}
+
+// Same "one instance", but visible and replaceable
+class ReportGenerator {
+    private final Config config;
+    ReportGenerator(Config config) { this.config = config; }
+}
+```
+
+In Spring, a normal bean already gives you one instance, injected: see [Q7](#dependency-injection).
+
+**Trap:** answering "it is fine, mine is thread-safe" misses the point. The objection is testability and hidden coupling,
+not thread safety. A stateless or read-only singleton is much less harmful than a mutable one.
+
+### Q10. 🟢 What are a simple factory and a static factory method? {#simple-static-factory}
+
+**In one sentence:** a method whose job is to **build and return** an object, so callers do not write `new` with the
+details.
+
+**Everyday analogy:** you order "a cappuccino" at the counter; you do not assemble it yourself.
+
+**The problem:** constructors all have the class name, so they cannot explain themselves, and the choice of concrete
+class gets copied across the code.
+
+**Example:**
+
+```java
+// Static factory method: a named constructor
+class Money {
+    private final long cents;
+    private Money(long cents) { this.cents = cents; }
+    static Money ofEuros(long euros) { return new Money(euros * 100); }
+    static Money ofCents(long cents) { return new Money(cents); }
+}
+
+// Simple factory: one place that picks the class
+class NotificationFactory {
+    static Notification create(String channel) {
+        return switch (channel) {
+            case "sms"   -> new SmsNotification();
+            case "email" -> new EmailNotification();
+            default      -> throw new IllegalArgumentException(channel);
+        };
+    }
+}
+```
+
+**You already use it:** `List.of()`, `Optional.of()`, `LocalDate.now()`, `Integer.valueOf()` (which may return a cached
+object, something a constructor cannot do).
+
+**Trap:** neither is one of the 23 GoF patterns. Do not call them "Factory Method" in an interview: that is the next
+question.
+
+### Q11. 🟢 What is the difference between Factory Method and Abstract Factory? {#factory-method-abstract-factory}
+
+**In one sentence:** **Factory Method** lets a subclass decide **one** product to create; **Abstract Factory** creates a
+**family** of products that must match.
+
+**Everyday analogy:** Factory Method: each pizzeria branch decides how to make "its pizza". Abstract Factory: a
+furniture collection, where the chair, table and sofa are all from the same style.
+
+**The problem:** without Abstract Factory you can end up with a dark button next to a light checkbox.
+
+**Example:**
+
+```java
+// Factory Method: one product, chosen by the subclass
 abstract class DocumentExporter {
     abstract Exporter createExporter();
     void export(Document d) { createExporter().write(d); }
@@ -121,7 +390,7 @@ class PdfDocumentExporter extends DocumentExporter {
     Exporter createExporter() { return new PdfExporter(); }
 }
 
-// Abstract Factory: a whole family of related products, guaranteed compatible.
+// Abstract Factory: a whole matching family
 interface UiFactory {
     Button createButton();
     Checkbox createCheckbox();
@@ -132,123 +401,206 @@ class DarkThemeFactory implements UiFactory {
 }
 ```
 
-**Why it's a trap:** reciting the definitions without the "family of related products" distinction
-is the tell that a candidate memorized the names rather than understood why Abstract Factory
-exists — the actual bug it prevents is a caller ending up with a `DarkButton` next to a
-`LightCheckbox` because two independent Factory Methods were called with mismatched themes.
+```mermaid
+classDiagram
+  class UiFactory {
+    <<interface>>
+    createButton()
+    createCheckbox()
+  }
+  UiFactory <|.. DarkThemeFactory
+  UiFactory <|.. LightThemeFactory
+```
 
-#### Q4. When does a Builder beat a telescoping constructor or plain JavaBean setters? {#builder-beat-telescoping-constructor-plain}
-**Answer:** A telescoping constructor (`new Pizza(size)`, `new Pizza(size, cheese)`, `new
-Pizza(size, cheese, pepperoni)`, ...) becomes unreadable and error-prone past 3-4 parameters,
-especially when several share a type (which `boolean` is which?). Plain setters fix readability
-but sacrifice immutability and leave the object in an inconsistent state between construction and
-the last setter call — dangerous if it's read by another thread mid-construction, or if
-validation needs "all required fields present" before the object is usable at all. Builder
-supplies named, chainable setter-like methods that accumulate state and only construct the real
-(optionally immutable) object in a final `build()` call, which is the one place invariants across
-multiple fields can be validated together.
+**You already use it:** `Collection.iterator()` is a Factory Method. JDBC's `Connection` creating matching `Statement`
+objects works like an Abstract Factory.
+
+**Trap:** reciting both definitions without the word "family" sounds memorised. And adding a **new product** to an
+Abstract Factory forces every factory to change.
+
+### Q12. 🟢 When does a Builder beat long constructors or setters? {#builder-beat-telescoping-constructor-plain}
+
+**In one sentence:** you set the parts **by name, one at a time**, then call `build()` to get the finished object.
+
+**Everyday analogy:** ordering a sandwich: bread, then filling, then sauce, then "that's it".
+
+**The problem:** `new Pizza(12, true, false, true)` — which `boolean` is which? This pile of constructors is called
+**telescoping**. Setters read well but leave a half-filled, changeable object.
 
 **Example:**
 
 ```java
-Pizza pizza = new Pizza.Builder()
-    .size(Size.LARGE)
-    .cheese(true)
-    .pepperoni(false)
-    .build(); // validation across fields happens here, and the result can be fully immutable
+Pizza pizza = new Pizza.Builder().size(Size.LARGE).cheese(true).build();
 
 class Pizza {
     private final Size size;
     private final boolean cheese;
     private Pizza(Builder b) { this.size = b.size; this.cheese = b.cheese; }
+
     static class Builder {
         private Size size; private boolean cheese;
-        Builder size(Size s) { this.size = s; return this; }
+        Builder size(Size s)    { this.size = s; return this; }
         Builder cheese(boolean c) { this.cheese = c; return this; }
         Pizza build() {
-            if (size == null) throw new IllegalStateException("size is required");
+            if (size == null) throw new IllegalStateException("size is required");  // checks across fields go here
             return new Pizza(this);
         }
     }
 }
 ```
 
-**Why it's a trap:** reaching for Builder on a 2-field class is the opposite mistake — it's
-boilerplate for boilerplate's sake. The pattern earns its cost specifically when there are several
-optional parameters, some cross-field validation, and a desire for the final object to be
-immutable.
+**You already use it:** `HttpRequest.newBuilder()`, `Stream.builder()`, Lombok's `@Builder`.
 
-#### Q5. When does the Prototype pattern (cloning) beat calling `new`? {#prototype-pattern-cloning-beat-calling}
-**Answer:** Prototype creates new objects by copying an existing, fully-configured instance rather
-than building one from scratch, which is worth it when construction is expensive (a costly
-database read, network call, or heavy computation to arrive at the initial state) or when the
-exact concrete class to instantiate isn't known at compile time and only an existing instance is
-available to copy. Java's `Cloneable`/`clone()` is the textbook mechanism but is famously
-awkward (shallow-copy by default, no constructor call, easy to get wrong with mutable fields); in
-practice, a copy constructor or a static factory method that explicitly deep-copies mutable state
-is usually the safer choice over implementing `Cloneable`.
+**Trap:** on a class with two fields it is pure boilerplate; a `record` is enough. Builder pays off with many optional
+values, rules across fields, and an object that must not change.
+
+### Q13. 🟡 What is the concurrency trap with a shared Builder? {#concurrency-trap-shared-mutable-builder}
+
+**In one sentence:** the object you build can be immutable, but the **builder is not**: sharing it between threads mixes
+their values.
+
+**Everyday analogy:** two waiters writing two orders on the same notepad page.
+
+**The problem:** someone keeps one builder in a field "to save memory". Concurrent calls overwrite each other, with no
+exception.
 
 **Example:**
 
 ```java
-class Report implements Cloneable {
-    private List<String> sections = new ArrayList<>();
-    @Override
-    public Report clone() {
-        Report copy = new Report();
-        copy.sections = new ArrayList<>(this.sections); // explicit deep copy of the mutable field
-        return copy;
+class Client {
+    private final RequestBuilder builder = new RequestBuilder();   // shared: wrong
+
+    Request forTenant(String tenant) {
+        builder.header("X-Tenant", tenant);      // thread B can overwrite this...
+        return builder.build();                  // ...so thread A sends B's tenant
     }
 }
-// A cheaper alternative avoiding Cloneable's pitfalls entirely:
-class ReportCopy {
-    static Report copyOf(Report r) { /* explicit field-by-field deep copy */ return new Report(r); }
-}
+// Fix: create a new builder inside the method
+Request forTenant(String tenant) { return new RequestBuilder().header("X-Tenant", tenant).build(); }
 ```
 
-**Why it's a trap:** relying on `Object.clone()`'s default shallow copy when a field is a mutable
-collection or nested object — both the original and the "copy" then share the same underlying
-list, and a mutation through one silently corrupts the other's supposedly independent state.
+**Trap:** a builder is **single-use and single-threaded**. Reusing it to avoid a tiny allocation can leak one customer's
+data to another.
 
-### Structural patterns
+### Q14. 🟢 When does Prototype (cloning) beat calling `new`? {#prototype-pattern-cloning-beat-calling}
 
-#### Q6. How does Adapter reconcile two incompatible interfaces, and what's the object-vs-class adapter distinction? {#adapter-reconcile-two-incompatible-interfaces}
-**Answer:** Adapter wraps an existing class behind the interface a client actually expects,
-translating calls without changing either side — the classic use case is integrating a
-third-party library whose API doesn't match the interface the rest of the codebase depends on. An
-**object adapter** holds an instance of the adaptee via composition and delegates to it (works in
-any language, including Java, and can adapt subclasses too). A **class adapter** uses multiple
-inheritance to inherit from both the target interface and the adaptee directly — not possible in
-Java for two concrete classes (single inheritance), so Java code is effectively always the object
-adapter form.
+**In one sentence:** create a new object by **copying** an existing, configured one.
+
+**Everyday analogy:** photocopying a filled-in form and changing only the name.
+
+**The problem:** building the object is expensive (database reads, heavy computation), or you only have an instance and
+do not know its exact class.
 
 **Example:**
 
 ```java
-interface MediaPlayer { void play(String file); }
+class Report {
+    private final String title;
+    private final List<String> sections;
+    Report(String title, List<String> sections) { this.title = title; this.sections = sections; }
 
-class LegacyThirdPartyDecoder {
-    void decodeAndPlay(String path) { /* incompatible API shape */ }
+    Report copy() { return new Report(title, new ArrayList<>(sections)); }   // copy the list too
 }
 
-class LegacyDecoderAdapter implements MediaPlayer { // object adapter: composition, not inheritance
-    private final LegacyThirdPartyDecoder decoder = new LegacyThirdPartyDecoder();
-    public void play(String file) { decoder.decodeAndPlay(file); }
+Report template = loadMonthlyTemplate();   // slow, done once
+Report january = template.copy();          // fast
+```
+
+**You already use it:** `new ArrayList<>(other)` is a copy constructor. Spring's `prototype` scope only shares the name:
+it creates a new bean each time, it does not copy one.
+
+**Trap:** a **shallow copy** copies the references, so original and copy share the same list, and changing one changes the
+other. `Object.clone()` is shallow and awkward: prefer an explicit copy method or constructor.
+
+## 3. Structural patterns
+
+They control **how objects are assembled**. Learn Adapter and Facade first; Decorator and Proxy look alike, so read them
+together.
+
+### Q15. 🟢 How does Adapter connect two incompatible interfaces? {#adapter-reconcile-two-incompatible-interfaces}
+
+**In one sentence:** a small class that **translates** the interface you have into the interface you need.
+
+**Everyday analogy:** a travel plug adapter.
+
+**The problem:** a third-party library has other method names and types than your code expects, and you cannot change it.
+
+**Example:**
+
+```java
+interface PaymentGateway { void pay(BigDecimal euros); }           // what our code expects
+
+class LegacyBankSdk { void makeTransfer(long cents) { /* ... */ } } // what we got
+
+class BankAdapter implements PaymentGateway {
+    private final LegacyBankSdk sdk = new LegacyBankSdk();
+    public void pay(BigDecimal euros) { sdk.makeTransfer(euros.movePointRight(2).longValueExact()); }
 }
 ```
 
-**Why it's a trap:** reaching for Adapter to paper over a genuinely wrong abstraction inside your
-*own* codebase (rather than at a real third-party boundary) just hides a design problem behind an
-extra layer of indirection instead of fixing the interface that shouldn't have diverged in the
-first place.
+```mermaid
+classDiagram
+  class PaymentGateway {
+    <<interface>>
+    pay(euros)
+  }
+  PaymentGateway <|.. BankAdapter
+  BankAdapter --> LegacyBankSdk : translates to
+```
 
-#### Q7. How does Decorator differ from just subclassing to add behavior? {#decorator-differ-just-subclassing-add}
-**Answer:** Subclassing adds behavior at compile time, statically, and multiplies combinatorially —
-`CoffeeWithMilk`, `CoffeeWithSugar`, `CoffeeWithMilkAndSugar`, one subclass per combination.
-Decorator wraps an object of the same interface at *runtime*, adding behavior before/after
-delegating to the wrapped instance, so any combination is achieved by nesting decorators instead
-of declaring a new class per combination — the number of classes stays linear in the number of
-behaviors, not exponential in their combinations.
+An **object adapter** (above) holds the adapted object. A **class adapter** inherits from it, which needs multiple class
+inheritance, so in Java you almost always write the object form.
+
+**You already use it:** `Arrays.asList(array)`, `new InputStreamReader(inputStream)` (bytes to characters).
+
+**Trap:** adapting your **own** code to hide a badly designed interface only adds a layer. Fix the interface instead.
+
+### Q16. 🟢 What problem does Facade solve? {#specific-problem-facade-solve-complex}
+
+**In one sentence:** one **simple method** in front of a complicated set of classes.
+
+**Everyday analogy:** a car's start button: it drives fuel, ignition and starter motor for you.
+
+**The problem:** every caller must learn the subsystem and call its parts in the right order.
+
+**Example:**
+
+```java
+class CheckoutFacade {
+    private final Inventory inventory;
+    private final Payments payments;
+    private final Shipping shipping;
+    // constructor omitted
+
+    void checkout(Order order) {          // callers only need this
+        inventory.reserve(order);
+        payments.charge(order);
+        shipping.schedule(order);
+    }
+}
+```
+
+```mermaid
+flowchart LR
+  Client --> F[CheckoutFacade]
+  F --> Inventory
+  F --> Payments
+  F --> Shipping
+```
+
+**You already use it:** SLF4J is a facade over logging libraries; `JdbcTemplate` hides JDBC's steps.
+
+**Trap:** a facade that grows a parameter for every option becomes the whole subsystem again. Let advanced callers use the
+subsystem directly; a facade simplifies, it is not a security barrier.
+
+### Q17. 🟢 How does Decorator differ from subclassing? {#decorator-differ-just-subclassing-add}
+
+**In one sentence:** **wrap** an object in another one with the same interface to add behavior.
+
+**Everyday analogy:** layers of clothing: add a jumper, add a raincoat; you are still the same person underneath.
+
+**The problem:** with subclasses you need `CoffeeWithMilk`, `CoffeeWithSugar`, `CoffeeWithMilkAndSugar`... one class per
+combination.
 
 **Example:**
 
@@ -260,147 +612,272 @@ abstract class CoffeeDecorator implements Coffee {
     protected final Coffee wrapped;
     CoffeeDecorator(Coffee c) { this.wrapped = c; }
 }
-class MilkDecorator extends CoffeeDecorator {
-    MilkDecorator(Coffee c) { super(c); }
+class Milk extends CoffeeDecorator {
+    Milk(Coffee c) { super(c); }
     public double cost() { return wrapped.cost() + 0.5; }
 }
-class SugarDecorator extends CoffeeDecorator {
-    SugarDecorator(Coffee c) { super(c); }
+class Sugar extends CoffeeDecorator {
+    Sugar(Coffee c) { super(c); }
     public double cost() { return wrapped.cost() + 0.2; }
 }
 
-Coffee order = new SugarDecorator(new MilkDecorator(new SimpleCoffee())); // any combo, no new class
+Coffee order = new Sugar(new Milk(new SimpleCoffee()));   // 2.7, any mix, no new class
 ```
 
-**Why it's a trap:** Decorator preserves the *same* interface at every layer — if the added
-behavior genuinely needs new methods callers must invoke, Decorator is the wrong tool; that's a
-signal for Strategy or plain composition instead, not a decorator with an interface it doesn't
-honor.
+```mermaid
+flowchart LR
+  Call["cost()"] --> Sugar --> Milk --> SimpleCoffee
+```
 
-#### Q8. What specific problem does Facade solve for a complex subsystem? {#specific-problem-facade-solve-complex}
-**Answer:** A subsystem with many interacting classes (a video conversion library with codecs,
-buffers, bitrate management, etc.) forces every caller to learn and correctly sequence that
-internal complexity. Facade introduces one simplified, higher-level interface exposing the common
-use cases, without removing or restricting access to the underlying subsystem for callers who
-still need fine-grained control. It's a usability/coupling improvement, not a security boundary —
-the subsystem classes remain directly reachable.
+**You already use it:** `new BufferedInputStream(new FileInputStream(f))`, `Collections.synchronizedList(list)`.
+
+**Trap:** every layer keeps the **same** interface. If the new behavior needs new methods, Decorator is the wrong tool.
+
+### Q18. 🟡 When does stacking Decorators become worse than subclassing? {#stacking-decorators-become-worse-inheritance}
+
+**In one sentence:** when the **order** of the wrappers matters and nothing tells you what it is.
+
+**Everyday analogy:** socks then shoes works; shoes then socks does not, and nobody wrote that down.
+
+**The problem:** five nested wrappers, built in different places, are hard to read and to debug.
 
 **Example:**
 
 ```java
-class VideoConversionFacade {
-    public File convertToMp4(File video) {
-        Codec codec = CodecFactory.extract(video);
-        BitrateReader.read(video, codec);
-        AudioMixer mixer = new AudioMixer();
-        return mixer.fix(video); // caller never touches Codec, BitrateReader, AudioMixer directly
-    }
-}
+Service a = new Caching(new Authorizing(real));   // bug: a cached answer skips the permission check
+Service b = new Authorizing(new Caching(real));   // correct: check first, then use the cache
+// same classes, both compile
 ```
 
-**Why it's a trap:** treating the facade as the *only* allowed entry point and then bending it to
-expose every subsystem knob "just in case" defeats the purpose — a facade that grows parameters
-for every underlying option has become the subsystem's full API again, just renamed.
+**Trap:** past three or four layers with ordering rules, build the chain in **one** method with a comment saying why, or
+use an explicit ordered list (see S3).
 
-#### Q9. What are Proxy's variants, and how does it differ from Decorator? {#proxy-variants-differ-decorator}
-**Answer:** Proxy controls **access** to an object by standing in for it behind the same interface:
-a **virtual proxy** defers expensive construction until first real use (lazy loading), a
-**protection proxy** adds authorization checks before delegating, a **remote proxy** hides the
-fact that the real object lives in another process/machine, and a **logging/caching proxy**
-records or short-circuits calls. The structural shape is identical to Decorator (wrap the same
-interface, delegate, add behavior around the call) — the difference is *intent*: Decorator adds
-new *responsibilities/behavior* the client explicitly wants layered on; Proxy controls *access* to
-an object the client believes it's talking to directly, often transparently.
+### Q19. 🟢 What is a Proxy, its variants, and how does it differ from Decorator? {#proxy-variants-differ-decorator}
+
+**In one sentence:** a stand-in with the same interface that **controls access** to the real object.
+
+**Everyday analogy:** a receptionist: you talk to them, and they decide when and whether you reach the manager.
+
+**The problem:** you want lazy loading, permission checks, caching or transactions without putting that code in the class.
+
+| Variant | What it does |
+|---|---|
+| **Virtual** | creates the expensive object only when first used |
+| **Protection** | checks permissions before delegating |
+| **Remote** | stands for an object on another machine |
+| **Logging / caching** | records calls, or answers without calling |
 
 **Example:**
 
 ```java
 interface Image { void display(); }
 class RealImage implements Image {
-    RealImage(String path) { loadFromDisk(path); /* expensive */ }
-    public void display() { /* ... */ }
+    RealImage(String path) { /* slow: reads the file */ }
+    public void display() { }
 }
-class VirtualProxyImage implements Image { // same interface, defers the expensive construction
+class LazyImage implements Image {
     private final String path;
     private RealImage real;
-    VirtualProxyImage(String path) { this.path = path; }
+    LazyImage(String path) { this.path = path; }
     public void display() {
-        if (real == null) real = new RealImage(path); // loaded only on first actual display()
+        if (real == null) real = new RealImage(path);   // loaded only if actually shown (not thread-safe)
         real.display();
     }
 }
 ```
 
-**Why it's a trap:** claiming Proxy and Decorator are "the same pattern with different names" —
-Spring's own `@Transactional`/security proxies are a real, load-bearing example of *access
-control* (should this call even be allowed to proceed, and under what transaction?), not of
-adding a new decorative capability; see `spring-architecture.md` Q11/Q13 for how that specific
-proxy interacts with self-invocation.
+**Proxy vs Decorator:** the code looks the same, the **intent** differs. A Decorator adds behavior you chose to stack; a
+Proxy controls access, often without the caller knowing.
 
-**How Spring builds the proxy:**
+**You already use it:** Spring's `@Transactional`, `@Cacheable`, `@Async` and security annotations.
 
-```text
-caller -> [ Proxy (JDK or CGLIB) ] -> interceptor (transaction, cache, security) -> real bean
+```mermaid
+flowchart LR
+  Caller --> P["Proxy (JDK or CGLIB)"] --> I["Interceptor: transaction, cache, security"] --> B[Real bean]
 ```
 
 ```java
-// JDK: a dynamic proxy over an interface, with an InvocationHandler
-PaymentService real = new PaymentServiceImpl();
+// A JDK dynamic proxy that times every call
 PaymentService proxy = (PaymentService) Proxy.newProxyInstance(
         PaymentService.class.getClassLoader(),
         new Class<?>[] { PaymentService.class },
         (p, method, args) -> {
             long t0 = System.nanoTime();
-            try { return method.invoke(real, args); }          // delegates to the real object
+            try { return method.invoke(real, args); }
             finally { System.out.println(method.getName() + ": " + (System.nanoTime() - t0) + " ns"); }
         });
 ```
 
-- **JDK proxy**: requires an interface, generates a class that implements it. **CGLIB**: generates a **subclass** of the
-  target class; it is Spring Boot's default mode.
-- **Self-invocation**: a `this.other()` call inside the bean **bypasses** the proxy, so `@Transactional`, `@Cacheable`,
-  `@Async` do not apply. Fixes: move the method to another bean, or inject the bean into itself.
-- CGLIB limits: `final` and `private` methods cannot be intercepted, and the class must not be `final`.
-- `@Configuration` is also proxied (CGLIB): that is what guarantees a `@Bean` method call returns the singleton.
-- Hibernate: a `LAZY` association is a proxy (generated subclass); `instanceof` and `getClass()` can therefore give an
-  unexpected result: use `Hibernate.unproxy` or compare by identifier.
+- **JDK proxy:** needs an interface and generates a class implementing it. **CGLIB:** generates a **subclass** of the
+  target; Spring Boot's default.
 
-See [Spring Q13, JDK and CGLIB proxies](spring-architecture.md#practical-jdk-dynamic-proxies-cglib) and
-[Spring Q14, `@Transactional` and the proxy](spring-architecture.md#since-transactional-relies-proxy-pattern).
+**Trap:**
 
-### Behavioral patterns
+- **Self-invocation:** `this.other()` inside a bean **bypasses** the proxy, so `@Transactional`, `@Cacheable` and `@Async`
+  do not apply. Move the method to another bean.
+- CGLIB cannot intercept `final` or `private` methods, and the class must not be `final`.
+- `@Configuration` classes are proxied too: that is why calling a `@Bean` method returns the same instance.
+- A Hibernate `LAZY` association is a proxy, so `getClass()` can surprise you: use `Hibernate.unproxy`.
 
-#### Q10. What does Strategy buy you over a large `if`/`switch` on behavior? {#strategy-buy-large-switch-behavior}
-**Answer:** Strategy extracts an algorithm (or one of several interchangeable variants) behind a
-common interface, so the algorithm can be selected and swapped at runtime — often via
-dependency injection — without the class using it knowing which concrete implementation it holds.
-It directly follows the Open/Closed Principle: adding a new strategy means adding a new class, not
-editing every branch of an existing conditional.
+See [Spring Q54, JDK and CGLIB proxies](spring-architecture.md#practical-jdk-dynamic-proxies-cglib) and
+[Spring Q55, `@Transactional` and the proxy](spring-architecture.md#since-transactional-relies-proxy-pattern).
+
+### Q20. 🟢 What is Composite? {#composite-pattern}
+
+**In one sentence:** treat **one item** and a **group of items** the same way.
+
+**Everyday analogy:** a box can contain objects and other boxes; "how heavy is it?" works for both.
+
+**The problem:** code full of `if (it is a folder) loop... else ...` for every operation on a tree.
 
 **Example:**
 
 ```java
-interface DiscountStrategy { double apply(double price); }
-class NoDiscount implements DiscountStrategy { public double apply(double p) { return p; } }
-class PercentageDiscount implements DiscountStrategy {
-    private final double pct;
-    PercentageDiscount(double pct) { this.pct = pct; }
-    public double apply(double p) { return p * (1 - pct); }
+interface Node { long size(); }
+
+record FileNode(long bytes) implements Node {
+    public long size() { return bytes; }
+}
+record Folder(List<Node> children) implements Node {
+    public long size() { return children.stream().mapToLong(Node::size).sum(); }   // recursion does the work
+}
+
+Node root = new Folder(List.of(new FileNode(10), new Folder(List.of(new FileNode(5)))));
+root.size();   // 15
+```
+
+```mermaid
+classDiagram
+  class Node {
+    <<interface>>
+    size()
+  }
+  Node <|.. FileNode
+  Node <|.. Folder
+  Folder o-- Node : children
+```
+
+**You already use it:** the HTML DOM, React component trees, `java.awt.Container`.
+
+**Trap:** do not put `add()` and `remove()` on the common interface: a file would have to throw, breaking L of SOLID.
+
+### Q21. 🟡 What is Bridge? {#bridge-pattern}
+
+**In one sentence:** when a thing varies in **two independent ways**, split it into two hierarchies linked by
+composition.
+
+**Everyday analogy:** remote controls and TVs: any remote model works with any TV brand, and each evolves alone.
+
+**The problem:** message type (alert, reminder) × channel (SMS, email) gives `SmsAlert`, `EmailAlert`, `SmsReminder`,
+`EmailReminder`... The count is multiplied.
+
+**Example:**
+
+```java
+interface Channel { void deliver(String text); }                    // way 1: how to send
+class Sms implements Channel { public void deliver(String t) { } }
+class Email implements Channel { public void deliver(String t) { } }
+
+abstract class Message {                                            // way 2: what to send
+    protected final Channel channel;                                // the "bridge"
+    Message(Channel channel) { this.channel = channel; }
+    abstract void send(String text);
+}
+class Alert extends Message {
+    Alert(Channel c) { super(c); }
+    void send(String text) { channel.deliver("URGENT: " + text); }
+}
+
+new Alert(new Sms()).send("Disk full");
+```
+
+```mermaid
+classDiagram
+  Message o-- Channel : bridge
+  Message <|-- Alert
+  Message <|-- Reminder
+  Channel <|.. Sms
+  Channel <|.. Email
+```
+
+**You already use it:** JDBC: your code uses the JDBC API, the driver for each database is the other side. SLF4J and its
+logging backends.
+
+**Trap:** versus Adapter: Bridge is **designed up front** so two sides can grow; Adapter **repairs** a mismatch
+afterwards. With only one varying side, you want Strategy.
+
+### Q22. 🟡 What is Flyweight? {#flyweight-pattern}
+
+**In one sentence:** **share** identical immutable objects instead of creating thousands of copies.
+
+**Everyday analogy:** a library: a hundred readers share a few copies of one book instead of each printing it.
+
+**The problem:** a document with a million characters does not need a million font objects.
+
+**Example:**
+
+```java
+record CharStyle(String font, int size) { }                  // shared, immutable
+
+class Styles {
+    private static final Map<CharStyle, CharStyle> CACHE = new ConcurrentHashMap<>();
+    static CharStyle of(String font, int size) {
+        return CACHE.computeIfAbsent(new CharStyle(font, size), k -> k);
+    }
+}
+
+record Glyph(char c, int x, int y, CharStyle style) { }      // own position, shared style
+```
+
+The shared part (font, size) is called **intrinsic** state; what differs per use (position) is **extrinsic** state.
+
+**You already use it:** `Integer.valueOf` caches -128 to 127, which is why `==` on `Integer` works for 127 and fails for
+128. The String pool is the same idea.
+
+**Trap:** it is a memory optimisation: measure first. Shared objects must be immutable, and an unbounded cache is itself a
+memory leak.
+
+## 4. Behavioral patterns
+
+They control **how objects share work and talk to each other**. Learn Strategy, Template Method and Observer first; they
+are everywhere.
+
+### Q23. 🟢 What does Strategy give you over a large `if`/`switch`? {#strategy-buy-large-switch-behavior}
+
+**In one sentence:** put each variant of an algorithm in its own class, and **plug in** the one you want.
+
+**Everyday analogy:** going to the airport: bus, taxi or bike. Same goal, interchangeable ways.
+
+**The problem:** every new variant means editing a growing `if`/`else`, and risking the branches that already work.
+
+**Example:**
+
+```java
+interface DiscountStrategy { BigDecimal apply(BigDecimal price); }
+class NoDiscount implements DiscountStrategy { public BigDecimal apply(BigDecimal p) { return p; } }
+class VipDiscount implements DiscountStrategy {
+    public BigDecimal apply(BigDecimal p) { return p.multiply(new BigDecimal("0.90")); }
 }
 
 class Checkout {
-    private final DiscountStrategy discount; // injected, swappable, no if/switch inside Checkout
+    private final DiscountStrategy discount;                 // no if/switch here
     Checkout(DiscountStrategy discount) { this.discount = discount; }
-    double total(double price) { return discount.apply(price); }
+    BigDecimal total(BigDecimal price) { return discount.apply(price); }
 }
 ```
 
-**Why it's a trap:** naming the pattern without naming the actual payoff (Open/Closed compliance,
-independent testability of each strategy) is the shallow half of the answer — see Q17 for when
-this indirection isn't worth it.
+```mermaid
+classDiagram
+  class DiscountStrategy {
+    <<interface>>
+    apply(price)
+  }
+  Checkout --> DiscountStrategy
+  DiscountStrategy <|.. NoDiscount
+  DiscountStrategy <|.. VipDiscount
+```
 
-**Light version with a lambda:** when a strategy fits in one line, a functional interface is enough, with no dedicated
-class.
+When a variant is one line, a lambda is enough:
 
 ```java
 Map<String, UnaryOperator<BigDecimal>> discounts = Map.of(
@@ -409,23 +886,84 @@ Map<String, UnaryOperator<BigDecimal>> discounts = Map.of(
 BigDecimal price = discounts.getOrDefault(type, UnaryOperator.identity()).apply(amount);
 ```
 
-**In the JDK:** `Comparator` (sorting), `RejectedExecutionHandler` (a pool's rejection policy), `RoundingMode`.
+**You already use it:** `Comparator` (sorting), `RejectedExecutionHandler` (thread pool), Spring beans injected as
+`Map<String, Strategy>` ([Spring Q110](spring-architecture.md#strategy-pattern-spring-beans-simple)).
 
-**Pitfalls:**
-- Strategy vs State: Strategy is chosen **from outside** and stays stable; State changes **by itself** according to
-  transitions (see R1). A `switch` on a closed type is better written with a `sealed` type + exhaustive `switch` (see
-  Q17).
-- With Spring, strategies are beans injected into a `Map<String, Strategy>`: see
-  [Spring Q38](spring-architecture.md#strategy-pattern-spring-beans-simple).
+**Trap:** say the **payoff** (add a variant without editing, test each alone), not only the name. And see the next
+question.
 
-#### Q11. How does Observer decouple publishers from subscribers, and what's the classic pitfall to flag up front? {#observer-decouple-publishers-subscribers-classic}
-**Answer:** A subject maintains a list of observers and notifies all of them on a state change,
-without knowing anything about what each observer does with that notification — publishers and
-subscribers depend only on a thin `Observer`/`Listener` interface, not on each other's concrete
-types, which is what enables adding new subscribers with zero changes to the publisher. The
-pitfall to flag immediately (detailed with a concrete failure scenario in Q18/S2): if a subscriber
-is never explicitly unregistered, the subject's list keeps a live reference to it forever, which
-is a textbook memory leak in a long-running process.
+### Q24. 🟡 When is Strategy more complex than a plain `if`/`switch`? {#introducing-strategy-add-more-complexity}
+
+**In one sentence:** when there are two or three stable, tiny variants.
+
+**Everyday analogy:** hiring three specialists to flip three light switches.
+
+**The problem:** the logic is spread across files, and the reader must jump around to learn what each option does.
+
+**Example:**
+
+```java
+double shipping(String method) {          // perfectly fine as it is
+    return switch (method) {
+        case "STANDARD"  -> 5.0;
+        case "EXPRESS"   -> 15.0;
+        case "OVERNIGHT" -> 30.0;
+        default -> throw new IllegalArgumentException(method);
+    };
+}
+```
+
+Use Strategy when variants **keep arriving** (plugins, per-customer rules) or each has real logic and tests of its own.
+For a closed set of types, a `sealed` interface with an exhaustive `switch` makes the compiler warn you about missing
+cases.
+
+**Trap:** "no conditionals" is not a goal.
+
+### Q25. 🟢 What does Template Method fix? {#template-method-fix-differ-just}
+
+**In one sentence:** the parent class fixes the **order of the steps**; subclasses fill in some steps.
+
+**Everyday analogy:** a tea or coffee recipe: boil water, add *something*, pour. Only the middle changes.
+
+**The problem:** several classes copy the same sequence, and someone eventually forgets the validation step.
+
+**Example:**
+
+```java
+abstract class DataImporter {
+    final void run(File f) {              // the fixed skeleton: final, so nobody reorders it
+        Data raw = read(f);
+        Data valid = validate(raw);
+        persist(valid);
+    }
+    abstract Data read(File f);           // must be provided
+    Data validate(Data d) { return d; }   // "hook": may be overridden
+    abstract void persist(Data d);
+}
+class CsvImporter extends DataImporter {
+    Data read(File f) { /* parse CSV */ return null; }
+    void persist(Data d) { }
+}
+```
+
+```mermaid
+flowchart LR
+  R["run()"] --> A["read (subclass)"] --> B["validate (hook)"] --> C["persist (subclass)"]
+```
+
+**You already use it:** `AbstractList`, `HttpServlet.service()` calling your `doGet`/`doPost`. `JdbcTemplate` has the same
+idea, with a lambda instead of a subclass.
+
+**Trap:** forgetting `final` lets a subclass replace the whole sequence. It relies on inheritance, so if steps vary
+independently, pass Strategies instead.
+
+### Q26. 🟢 How does Observer decouple publishers from subscribers? {#observer-decouple-publishers-subscribers-classic}
+
+**In one sentence:** an object keeps a **list of listeners** and notifies all of them when something happens.
+
+**Everyday analogy:** a newsletter: you subscribe, you receive each issue, you can unsubscribe.
+
+**The problem:** `OrderService` should not need to know about e-mail, analytics and stock, and be edited for each new one.
 
 **Example:**
 
@@ -433,116 +971,168 @@ is a textbook memory leak in a long-running process.
 interface OrderListener { void onOrderPlaced(Order o); }
 
 class OrderService {
-    private final List<OrderListener> listeners = new ArrayList<>();
-    void subscribe(OrderListener l) { listeners.add(l); }
-    void unsubscribe(OrderListener l) { listeners.remove(l); } // easy to forget to call this
-    void place(Order o) { listeners.forEach(l -> l.onOrderPlaced(o)); }
+    private final List<OrderListener> listeners = new CopyOnWriteArrayList<>();
+    void subscribe(OrderListener l)   { listeners.add(l); }
+    void unsubscribe(OrderListener l) { listeners.remove(l); }   // easy to forget
+    void place(Order o)               { listeners.forEach(l -> l.onOrderPlaced(o)); }
 }
+
+orders.subscribe(o -> emailService.confirm(o));
 ```
 
-**Why it's a trap:** describing Observer purely as "pub/sub" without mentioning the unregistration
-responsibility is incomplete — see Q18 for the memory-leak trap this creates in practice.
+```mermaid
+sequenceDiagram
+  OrderService->>EmailListener: onOrderPlaced
+  OrderService->>StockListener: onOrderPlaced
+```
 
-#### Q12. What does Template Method fix, and how does it differ from just calling helper methods in order? {#template-method-fix-differ-just}
-**Answer:** Template Method defines the *fixed skeleton* of an algorithm in a base class method
-(often `final`, so subclasses can't reorder or skip steps), while deferring specific steps to
-abstract or overridable "hook" methods that subclasses implement. Unlike a caller manually calling
-helper methods in the right order every time (easy to reorder or forget a step by mistake), the
-sequencing itself lives in one place and can never be gotten wrong by a subclass — subclasses can
-only fill in the customizable steps, not the order they run in.
+**You already use it:** UI event listeners, Spring's `@EventListener`.
+
+**Trap:** by default the calls are **synchronous**: a slow or failing listener slows or breaks `place`. And forgetting to
+unsubscribe leaks memory (next question).
+
+### Q27. 🟡 What happens when Observer subscribers are never unregistered? {#happens-observer-subscribers-never-unregistered}
+
+**In one sentence:** the publisher keeps a reference to them, so the garbage collector **cannot free them**.
+
+**Everyday analogy:** newspapers piling up for a tenant who moved out without cancelling.
+
+**The problem:** memory grows slowly until an `OutOfMemoryError`, days later, with no error before it.
 
 **Example:**
 
 ```java
-abstract class DataImporter {
-    final void run(File f) {           // the algorithm's fixed skeleton — final, can't be reordered
-        Data raw = read(f);
-        Data valid = validate(raw);
-        persist(valid);
-    }
-    abstract Data read(File f);
-    Data validate(Data d) { return d; } // default hook, overridable but not mandatory
-    abstract void persist(Data d);
-}
-class CsvImporter extends DataImporter {
-    Data read(File f) { /* CSV-specific */ return null; }
-    void persist(Data d) { /* ... */ }
+class ScreenController implements OrderListener {
+    private final OrderService orders;
+    ScreenController(OrderService orders) { this.orders = orders; orders.subscribe(this); }
+    public void onOrderPlaced(Order o) { }
+    void close() { orders.unsubscribe(this); }   // without this, every closed screen stays in memory
 }
 ```
 
-**Why it's a trap:** making the skeleton method non-`final` invites a subclass to override the
-whole sequence, silently reintroducing exactly the "steps run in the wrong order" bug the pattern
-exists to prevent.
+**Trap:** no stack trace points at the cause: you need a **heap dump** (a snapshot of memory) to see the listener list
+holding thousands of objects (see S2).
 
-#### Q13. What does Command buy you beyond "just call the method directly," and what are its main use cases? {#command-buy-beyond-just-call}
-**Answer:** Command turns a request (a method call plus its arguments) into a standalone object
-implementing a common interface (typically one `execute()` method), which decouples the object
-that *invokes* an action from the object that *knows how to perform* it, and lets that request be
-stored, queued, logged, or reversed. Direct method calls can't be queued for later, retried,
-serialized, or trivially undone — a `Command` object can be all of those, because the request
-itself is now data, not just a stack frame in flight.
+### Q28. 🟢 What is Iterator? {#iterator-pattern}
+
+**In one sentence:** go through a collection **one element at a time** without knowing how it is stored.
+
+**Everyday analogy:** the "next" button on a TV remote: you do not care how channels are stored.
+
+**The problem:** callers would have to know whether it is an array, a tree or paginated API results.
+
+**Example:**
+
+```java
+class PagedOrders implements Iterable<Order> {          // hides the pagination
+    private final OrderApi api;
+    PagedOrders(OrderApi api) { this.api = api; }
+
+    public Iterator<Order> iterator() {
+        return new Iterator<>() {
+            private int page = 0;
+            private Iterator<Order> current = api.page(0).iterator();
+            public boolean hasNext() {
+                if (!current.hasNext()) current = api.page(++page).iterator();
+                return current.hasNext();
+            }
+            public Order next() {
+                if (!hasNext()) throw new NoSuchElementException();
+                return current.next();
+            }
+        };
+    }
+}
+for (Order o : new PagedOrders(api)) { /* ... */ }
+```
+
+**You already use it:** every `for (x : list)` loop.
+
+**Trap:** removing from an `ArrayList` inside a for-each throws `ConcurrentModificationException`; use
+`list.removeIf(...)`.
+
+### Q29. 🟢 What does Command give you beyond calling the method directly? {#command-buy-beyond-just-call}
+
+**In one sentence:** turn an action into an **object**, so you can keep it, queue it, log it or undo it.
+
+**Everyday analogy:** a restaurant order slip: the waiter writes it, the cook executes it later.
+
+**The problem:** a method call happens now and is gone; you cannot replay or reverse it.
 
 **Example:**
 
 ```java
 interface Command { void execute(); void undo(); }
 
-class AddTextCommand implements Command {
-    private final Document doc; private final String text;
-    AddTextCommand(Document doc, String text) { this.doc = doc; this.text = text; }
+class AddText implements Command {
+    private final StringBuilder doc; private final String text;
+    AddText(StringBuilder doc, String text) { this.doc = doc; this.text = text; }
     public void execute() { doc.append(text); }
-    public void undo() { doc.removeLast(text.length()); }
+    public void undo()    { doc.setLength(doc.length() - text.length()); }
 }
 
-class CommandHistory {
-    private final Deque<Command> history = new ArrayDeque<>();
-    void run(Command c) { c.execute(); history.push(c); }
-    void undoLast() { if (!history.isEmpty()) history.pop().undo(); }
+class History {
+    private final Deque<Command> done = new ArrayDeque<>();
+    void run(Command c) { c.execute(); done.push(c); }
+    void undoLast()     { if (!done.isEmpty()) done.pop().undo(); }
 }
 ```
 
-**Why it's a trap:** reaching for Command on a simple, immediate, one-shot action that will never
-need to be queued, logged, retried, or undone is pure ceremony — the pattern earns its cost
-specifically when one of those cross-cutting needs (undo, a job queue, an audit log of executed
-actions) is actually present.
+```mermaid
+flowchart LR
+  Button --> Command["Command object"] --> Receiver[Document]
+  Command --> History
+```
 
-#### Q14. How does State differ from Strategy, given that their class diagrams are almost identical? {#state-differ-strategy-given-class}
-Both delegate behavior to an interchangeable object behind an interface; the difference is *who chooses and why*. With **Strategy** the client picks an algorithm from outside and it rarely changes during the object's life (a pricing rule, a sort order).
+**You already use it:** `Runnable` and `Callable` submitted to an executor.
 
-With **State** the object's own behavior changes as its internal state changes, and the state objects themselves usually trigger the transitions (`Order` goes `NEW -> PAID -> SHIPPED`; `ship()` is legal in one state and an error in another).
+**Trap:** for a one-off action that is never queued, logged or undone, it is ceremony.
 
-State replaces a growing `switch (status)` repeated in every method with one class per state, so illegal transitions become impossible by construction instead of being guarded by scattered `if`s.
+### Q30. 🟢 How does State differ from Strategy? {#state-differ-strategy-given-class}
 
-The cost is more classes: for two or three states with trivial rules, an enum with a `switch` is simpler (the same over-engineering test as Q22).
+**In one sentence:** with State, an object **changes its behavior as its situation changes**.
 
-Flag shared mutable state objects as the usual pitfall: stateless state objects can be singletons, but ones holding per-order data cannot.
+**Everyday analogy:** a vending machine: the same button does different things before and after you insert money.
+
+**The problem:** `switch (status)` repeated in every method, and an illegal move (ship before paying) slips through.
 
 **Example:**
 
 ```java
 interface OrderState {
-    OrderState pay(Order o);
-    OrderState ship(Order o);
+    default OrderState pay(Order o)  { throw new IllegalStateException("cannot pay now"); }
+    default OrderState ship(Order o) { throw new IllegalStateException("cannot ship now"); }
 }
 class New implements OrderState {
-    public OrderState pay(Order o)  { o.charge(); return new Paid(); }
-    public OrderState ship(Order o) { throw new IllegalStateException("pay first"); }
+    @Override public OrderState pay(Order o) { o.charge(); return new Paid(); }
 }
 class Paid implements OrderState {
-    public OrderState pay(Order o)  { throw new IllegalStateException("already paid"); }
-    public OrderState ship(Order o) { o.dispatch(); return new Shipped(); }
+    @Override public OrderState ship(Order o) { o.dispatch(); return new Shipped(); }
 }
-// Order: this.state = state.pay(this);   <- the state decides the next state
+class Shipped implements OrderState { }
+// in Order:  void pay() { state = state.pay(this); }
 ```
 
-#### Q15. When is Chain of Responsibility the right fit, and where do you already use it without naming it? {#chain-responsibility-right-fit-already}
-Chain of Responsibility passes a request along a sequence of handlers, each of which either handles it, modifies it, or forwards it to the next one; the sender doesn't know which handler will act.
+```mermaid
+stateDiagram-v2
+  [*] --> New
+  New --> Paid : pay
+  Paid --> Shipped : ship
+```
 
-It fits pipelines where steps are independent, ordered, and added or removed by configuration: servlet filters and Spring Security's filter chain, HTTP middleware, validation or approval rules ("under 1k: team lead; under 10k: director"), logging levels.
+**State vs Strategy:** same shape. **Strategy** is chosen from **outside** and usually stays. **State** changes **by
+itself**, and each state knows what comes next.
 
-The benefits are decoupled steps that can be reordered or tested alone; the traps mirror stacked Decorators (Q16): order is a hidden contract, a handler that forgets to call `next` silently swallows the request, and with no handler matching you need an explicit default (fail or reject) rather than a silent no-op.
+**Trap:** for two or three simple states, an `enum` with a `switch` is clearer. A state object holding data for one order
+must not be shared.
 
-Compared to Decorator, a handler may *stop* the chain; a decorator always delegates.
+### Q31. 🟢 What is Chain of Responsibility, and where do you already use it? {#chain-responsibility-right-fit-already}
+
+**In one sentence:** pass a request along a **line of handlers**; each one handles it, or passes it on.
+
+**Everyday analogy:** customer support: first line, then second line, then the specialist.
+
+**The problem:** one giant method doing authentication, rate limiting and logging, impossible to reorder or reuse.
 
 **Example:**
 
@@ -551,281 +1141,116 @@ interface Handler { void handle(Request r, Runnable next); }
 
 Handler auth  = (r, next) -> { if (!r.hasToken()) throw new UnauthorizedException(); next.run(); };
 Handler rate  = (r, next) -> { if (limiter.tooMany(r.ip())) throw new TooManyRequests(); next.run(); };
-Handler audit = (r, next) -> { log.info("{} {}", r.method(), r.path()); next.run(); };
-// order matters: authenticate before rate-limiting by user, audit last. Forgetting next.run() swallows the request.
+Handler audit = (r, next) -> { log.info("{}", r.path()); next.run(); };
 ```
 
-## 🟡 Senior traps
+```mermaid
+flowchart LR
+  Request --> auth --> rate --> audit --> Controller
+```
 
-### Questions
+**You already use it:** servlet filters, the Spring Security filter chain, Express middleware.
 
-#### Q16. Why do many senior engineers treat Singleton as an anti-pattern despite it being the "easiest" pattern to implement correctly? {#many-senior-engineers-treat-singleton}
-**Answer:** The implementation being easy to get right (Q1) isn't the problem — the *design*
-consequence is. A Singleton is global mutable state with a static access point, which means any
-class using it has a hidden dependency invisible in its constructor signature, making the
-dependency graph harder to reason about and impossible to substitute for a test double without
-reaching for heavier tools (static mocking, classloader tricks). Worse, in a test suite, a
-Singleton's state can leak between tests that run in the same JVM/classloader — a test that
-mutates it and doesn't clean up can make an unrelated, later-run test fail nondeterministically,
-often only under parallel test execution. The senior alternative in most cases: dependency
-injection with a framework-managed singleton *scope* (e.g. a Spring `@Bean` with default scope) —
-same "one instance" guarantee, but the dependency is explicit in the constructor and trivially
-replaceable with a mock in a test.
+**Trap:** order matters and nothing checks it; forgetting `next.run()` silently swallows the request. Unlike a Decorator,
+a handler **may stop** the chain.
+
+### Q32. 🟡 What is Mediator? {#mediator-pattern}
+
+**In one sentence:** objects talk to **one coordinator** instead of to each other.
+
+**Everyday analogy:** air traffic control: planes do not negotiate among themselves.
+
+**The problem:** if every component knows every other, 10 components can mean 45 links.
 
 **Example:**
 
 ```java
-// Hand-rolled Singleton: hidden dependency, hard to substitute in a test.
-class ReportGenerator {
-    void generate() {
-        String key = ConfigRegistry.getInstance().get("api.key"); // invisible dependency
+class ChatRoom {                                  // the mediator
+    private final List<User> users = new ArrayList<>();
+    void join(User u) { users.add(u); }
+    void send(User from, String msg) {
+        users.stream().filter(u -> u != from).forEach(u -> u.receive(msg));
     }
 }
-
-// DI equivalent: same "one instance in the app" guarantee, explicit and swappable.
-class ReportGenerator {
-    private final Config config;
-    ReportGenerator(Config config) { this.config = config; } // trivially mockable in a test
+class User {
+    private final ChatRoom room;
+    User(ChatRoom room) { this.room = room; room.join(this); }
+    void say(String msg) { room.send(this, msg); }   // knows only the room
+    void receive(String msg) { }
 }
 ```
 
-**Why it's a trap:** "Singleton is fine, I implemented it thread-safely" answers the wrong
-question — thread-safety was never the objection; testability and hidden coupling are, and a
-correct implementation doesn't fix either.
-
-#### Q17. When does stacking Decorators become worse than the inheritance explosion it was meant to avoid? {#stacking-decorators-become-worse-inheritance}
-**Answer:** Decorator trades an exponential *class* explosion for a potentially deep, order-
-sensitive *runtime* chain — five or six nested decorators, each silently depending on running
-before or after another (a logging decorator that must wrap a caching decorator, not the reverse,
-or the cache key is computed on stale data), turns "which combination is this?" into a debugging
-problem at construction sites scattered across the codebase instead of a fixed, visible class
-hierarchy. The chain also makes stepping through a debugger noticeably harder — one logical call
-now traverses N proxy-like layers.
-
-**Example:**
-
-```java
-// Order matters and is easy to get backwards with no compiler help either way:
-Coffee a = new LoggingDecorator(new CachingDecorator(new MilkDecorator(new SimpleCoffee())));
-Coffee b = new CachingDecorator(new LoggingDecorator(new MilkDecorator(new SimpleCoffee())));
-// a logs the (correct) cached result; b logs a cache-bypassing call every time — same classes, different bug
+```mermaid
+flowchart TD
+  A[User A] <--> R[ChatRoom]
+  B[User B] <--> R
+  C[User C] <--> R
 ```
 
-**Why it's a trap:** treating "any number of decorators, freely combined" as the pattern's
-selling point without acknowledging ordering constraints — past a handful of layers with real
-sequencing dependencies, a builder or an explicit small pipeline class documenting the required
-order is often more debuggable than the theoretically-infinite decorator composition.
+**You already use it:** Spring's `DispatcherServlet` coordinating controllers and views; a form component coordinating
+its fields.
 
-#### Q18. When does introducing Strategy add more complexity than a plain `if`/`switch` would? {#introducing-strategy-add-more-complexity}
-**Answer:** Strategy pays off when the number of variants is genuinely open-ended (plugins,
-runtime configuration, per-tenant behavior) or when each variant has enough internal logic and
-its own test surface to deserve its own class. It's the wrong call for 2-3 stable, simple
-branches that will rarely change — a `switch` is more readable in one place, requires no extra
-indirection to trace, and doesn't force a reader to jump across files to see what each option
-actually does.
+**Trap:** the mediator can turn into a "god class" that knows everything. Versus Observer: Observer just broadcasts; a
+Mediator contains the **coordination rules**.
 
-**Example:**
+### Q33. 🟡 What is Memento? {#memento-pattern}
 
-```java
-// Plain switch: three stable options, trivial bodies — perfectly readable as-is.
-double shipping(String method) {
-    return switch (method) {
-        case "STANDARD" -> 5.0;
-        case "EXPRESS" -> 15.0;
-        case "OVERNIGHT" -> 30.0;
-        default -> throw new IllegalArgumentException(method);
-    };
-}
-// Strategy here would be three tiny classes and an injected interface for logic this simple.
-```
+**In one sentence:** save a **snapshot** of an object's state so you can restore it, without exposing its insides.
 
-**Why it's a trap:** applying Strategy reflexively to "avoid conditionals" as a rule, rather than
-because new variants are actually expected to arrive over time, is pattern-for-its-own-sake — the
-Open/Closed benefit from Q9 only matters if the closed set of cases is realistically going to open.
+**Everyday analogy:** a video game save point.
 
-#### Q19. What happens when Observer subscribers are never unregistered, concretely? {#happens-observer-subscribers-never-unregistered}
-**Answer:** The subject's listener list holds a strong reference to every subscriber it was ever
-given — if a subscriber is, say, a UI component or a request-scoped object that should have been
-garbage collected once its owning screen/request ended, that reference alone keeps it (and
-everything it transitively holds) alive for the lifetime of the *subject*, which is often the
-whole application. In a long-running service, this shows up as slow, steady memory growth that
-becomes an OutOfMemoryError days or weeks into uptime — hard to attribute to Observer specifically
-without a heap dump, because nothing has crashed or errored along the way.
+**The problem:** undo needs the old state, but making every field public breaks encapsulation.
 
 **Example:**
 
 ```java
-class ScreenController implements OrderListener {
-    ScreenController(OrderService svc) { svc.subscribe(this); }
-    // if close()/unsubscribe is never called, OrderService.listeners keeps this alive forever
-    void onOrderPlaced(Order o) { /* update UI */ }
-}
-```
+class Editor {
+    private String text = "";
+    private int cursor = 0;
 
-**Why it's a trap:** the leak produces no exception and no immediately wrong behavior — it's
-discovered as a slow memory-growth curve in production monitoring, at which point tracing it back
-to a specific forgotten `unsubscribe()` call requires a heap dump and dominator-tree analysis, not
-a stack trace.
+    record Snapshot(String text, int cursor) { }          // the memento, immutable
 
-#### Q20. What's the "anemic domain model" trap, and how does uncritical pattern application feed it? {#anemic-domain-model-trap-uncritical}
-**Answer:** An anemic domain model is a set of classes that are pure data holders (fields plus
-getters/setters) with all actual behavior pulled out into separate "service" or "manager"
-classes — it looks organized (clean separation of data and logic) but actually violates
-encapsulation: nothing stops a service from putting an object into an invalid state, because the
-object itself enforces no invariants. Patterns get blamed for enabling this when Strategy,
-Factory, or a Builder become an excuse to keep pushing behavior *out* of the domain object rather
-than modeling the invariant directly on it — the patterns aren't the cause, but reaching for one
-reflexively, instead of asking "should this object just enforce this rule itself," is how a
-codebase drifts there.
-
-**Example:**
-
-```java
-// Anemic: nothing stops OrderService from setting an impossible state.
-class Order { List<Item> items; String status; } // pure data, no behavior, no protection
-class OrderService {
-    void markShipped(Order o) { o.status = "SHIPPED"; } // no check that items is non-empty, etc.
+    void type(String s) { text += s; cursor = text.length(); }
+    Snapshot save()            { return new Snapshot(text, cursor); }
+    void restore(Snapshot s)   { text = s.text(); cursor = s.cursor(); }
 }
 
-// Rich: the invariant lives where the data does — can't be bypassed by a careless caller.
-class Order {
-    private List<Item> items; private Status status;
-    void markShipped() {
-        if (items.isEmpty()) throw new IllegalStateException("cannot ship an empty order");
-        this.status = Status.SHIPPED;
-    }
+var history = new ArrayDeque<Editor.Snapshot>();
+history.push(editor.save());
+editor.type("oops");
+editor.restore(history.pop());
+```
+
+**You already use it:** database savepoints are the same idea.
+
+**Trap:** many large snapshots eat memory: cap the history. Versus Command undo: Command **reverses the action**, Memento
+**restores the state** (simpler when an action is hard to reverse).
+
+### Q34. 🔴 What is Visitor, and when is it better than methods on the tree nodes? {#composite-plus-visitor-tree-shaped}
+
+**In one sentence:** keep an **operation** outside the classes it works on, so you can add operations without editing
+them.
+
+**Everyday analogy:** a tax inspector visits each shop; the shops do not learn tax law.
+
+**The problem:** a tree built with [Q20](#composite-pattern) needs tax, printing, export... and each one adds a method to
+every node class.
+
+**Example:**
+
+```java
+interface Node { void accept(Visitor v); }
+interface Visitor { void visit(LineItem i); void visit(Group g); }
+
+record LineItem(double price) implements Node { public void accept(Visitor v) { v.visit(this); } }
+record Group(List<Node> children) implements Node { public void accept(Visitor v) { v.visit(this); } }
+
+class TaxVisitor implements Visitor {                   // a new operation; nodes untouched
+    double total;
+    public void visit(LineItem i) { total += i.price() * 0.2; }
+    public void visit(Group g)    { g.children().forEach(n -> n.accept(this)); }
 }
 ```
-
-**Why it's a trap:** "I used the Strategy pattern so the logic is decoupled from the entity" can
-describe either a genuinely good decoupling of an interchangeable *algorithm*, or a symptom of
-having stripped an entity of every invariant it should itself be responsible for — the pattern's
-presence doesn't tell you which one happened; the question is always "who can put this object into
-an invalid state," not "is the logic in a separate class."
-
-#### Q21. What's the concurrency trap with a shared, mutable Builder instance? {#concurrency-trap-shared-mutable-builder}
-**Answer:** A Builder accumulates mutable state across chained calls before a final `build()` —
-that's fine for the common case of one builder used by one thread to construct one object. It
-breaks the moment the *same builder instance* is shared or reused across threads (e.g. cached and
-reused "for efficiency," or passed to a shared configuration step): concurrent calls to its
-`with...()` methods race on the same mutable fields, and one thread's `build()` can observe a
-half-updated combination of fields that no single caller ever intended, with no exception thrown.
-
-**Example:**
-
-```java
-// Unsafe if `builder` is shared across threads/requests:
-RequestBuilder builder = new RequestBuilder(); // NOT thread-safe by design
-// Thread A:
-builder.header("X-Tenant", "acme");
-// Thread B, concurrently:
-builder.header("X-Tenant", "other");
-Request r = builder.build(); // could observe either tenant, or a state neither thread set alone
-```
-
-**Why it's a trap:** Builder's usual immutability of the *final built object* gets mentally
-conflated with the builder itself being safe to share — the builder is a mutable, single-use,
-typically single-threaded object, and reusing one instance across requests to "save an
-allocation" reintroduces exactly the race conditions immutability was supposed to eliminate
-downstream.
-
-## 🔴 Expert / Open
-
-### Questions
-
-#### Q22. Design a plugin architecture using Strategy, Factory, and a registry — walk through the pieces. {#design-plugin-architecture-using-strategy}
-A plugin system needs three things: a common contract every plugin implements (**Strategy** — so
-the host code depends only on the interface, never a concrete plugin class), a way to obtain the
-right plugin instance for a given name/type without the caller hardcoding a class name
-(**Factory**), and a place new plugins register themselves without editing the host's source
-(**Registry**, often populated via Java's `ServiceLoader`, a Spring `Map<String, Strategy>`
-auto-wired from all beans of that type, or explicit registration on startup). The Factory becomes
-thin here — it's really just "look up the registered strategy by key" — but keeping it as a
-separate step still isolates callers from the registry's internal representation. The open design
-question worth raising unprompted: what happens for an unknown plugin key at runtime (fail fast
-vs. a documented no-op default), and whether plugins can depend on each other's presence/ordering,
-which a flat registry doesn't express.
-
-**Example:**
-
-```java
-interface PaymentPlugin { PaymentResult process(Payment p); }
-
-class PaymentPluginRegistry {
-    private final Map<String, PaymentPlugin> plugins;
-    PaymentPluginRegistry(Map<String, PaymentPlugin> plugins) { this.plugins = plugins; } // Spring auto-wires all beans
-    PaymentPlugin get(String key) {
-        PaymentPlugin p = plugins.get(key);
-        if (p == null) throw new IllegalArgumentException("no plugin registered for " + key); // fail fast, decided explicitly
-        return p;
-    }
-}
-```
-
-#### Q23. When is a design pattern over-engineering versus the right call, and how do you decide that in a code review? {#design-pattern-engineering-right-call}
-The pattern itself is never the risk — the mismatch between the pattern's promise (flexibility for
-future change) and the actual, evidenced likelihood of that change is. The practical review
-heuristic: is there a second, real, near-term case this abstraction needs to serve, or is it
-speculative ("we might need another payment provider someday")? YAGNI-driven code review asks for
-the concrete second case before approving an interface with one implementation, a Factory
-producing one product, or a Strategy with one strategy — not because patterns are bad, but because
-an abstraction paid for before it's needed adds a layer every future reader must first understand
-and then discover was never actually exercised. Conversely, refusing a pattern that clearly
-matches an already-repeating shape (three near-identical `if` branches doing structurally the same
-thing with different data) just delays the same refactor to when it's more entangled with new
-code.
-
-**Example:**
-
-```java
-// Over-engineered: speculative abstraction
-interface PaymentProvider { Receipt charge(Money m); }   // 1 implementation
-class PaymentProviderFactory { ... }                    // creates that 1 implementation
-// Right-sized: the plain class, until a second case exists
-class StripeClient { Receipt charge(Money m) { ... } }  // extract the interface when provider #2 is real
-```
-
-#### Q24. How do GoF creational/structural patterns relate to DDD tactical patterns like Repository, Factory, and Aggregate? {#gof-creational-structural-patterns-relate}
-DDD's tactical patterns are largely GoF patterns re-scoped to a specific job in a domain model
-rather than a new set of ideas. A DDD **Factory** is exactly the GoF Factory (Method or Abstract)
-constrained to producing a valid Aggregate — it exists specifically to keep an Aggregate's
-invariants intact at construction time, not just to hide a `new`. A DDD **Repository** is closer
-to a Facade/Proxy hybrid over persistence — it presents a simple, collection-like interface
-(`findById`, `save`) while hiding the actual query/ORM machinery behind it, and can add a
-protection- or caching-proxy-like layer transparently. An **Aggregate** itself isn't a GoF pattern
-at all — it's a consistency-boundary concept — but the objects composing it are frequently built
-using Builder (for complex construction) and Strategy (for pluggable policies inside the
-aggregate, e.g. a pricing strategy). Recognizing this mapping matters practically: a candidate who
-can only recite GoF names by rote, disconnected from where they actually show up in an
-architecture the codebase already uses, hasn't internalized *why* each pattern exists.
-
-**Example:**
-
-```java
-class Order {                                   // Aggregate root: enforces its own invariants
-    private final List<OrderLine> lines = new ArrayList<>();
-    void addLine(Product p, int qty) { if (qty <= 0) throw new IllegalArgumentException(); lines.add(new OrderLine(p, qty)); }
-}
-interface OrderRepository { Optional<Order> findById(OrderId id); void save(Order o); }   // Repository: collection-like facade over persistence
-class OrderFactory { Order create(Customer c, Cart cart) { ... } }                     // Factory: builds a valid Aggregate
-```
-
-#### Q25. Composite plus Visitor over a tree-shaped domain (e.g. nested billing rules or a file system) — what's the actual trade-off against adding methods directly to the tree nodes? {#composite-plus-visitor-tree-shaped}
-Composite lets leaf and composite nodes share a uniform interface, so client code can treat a
-single item and a group of items identically (`node.total()` works whether `node` is a line item
-or a folder of line items). Adding a *new operation* over that whole tree (serialize to XML,
-compute tax, render for print) can be done two ways: add a new method to every node class
-(simple, but every node class must be touched and recompiled for each new operation — violates
-Open/Closed for operations), or implement **Visitor**, where each node accepts a visitor object
-and the operation's logic lives entirely in the visitor, added without touching any node class at
-all. The trade-off is symmetric with Strategy's Q17/Q9 tension but flipped along a different axis:
-Visitor makes adding a new *operation* free but adding a new *node type* expensive (every existing
-visitor must gain a new `visit(NewNodeType)` overload) — exactly the reverse of the
-methods-on-nodes approach. The right call depends on which axis of the tree changes more often in
-practice: stable node types with frequently added operations favor Visitor; frequently added node
-types with a stable, small set of operations favor keeping the logic on the nodes themselves.
-
-**Example:**
 
 ```mermaid
 classDiagram
@@ -833,8 +1258,6 @@ classDiagram
     <<interface>>
     accept(Visitor)
   }
-  class LineItem
-  class Group
   class Visitor {
     <<interface>>
     visit(LineItem)
@@ -847,56 +1270,644 @@ classDiagram
   Visitor <|.. PrintVisitor
 ```
 
+**The trade-off:**
+
+| Changes often | Better choice |
+|---|---|
+| new **operations**, node types stable | Visitor |
+| new **node types**, operations stable | methods on the nodes (every visitor would need editing) |
+
+**You already use it:** `Files.walkFileTree` with a `FileVisitor`. In Java 21, a `sealed` interface with a pattern-matching
+`switch` often replaces Visitor with less code.
+
+**Trap:** the `accept` / `visit` round trip is hard to read; do not use it for one operation.
+
+### Q35. 🔴 What is Interpreter? {#interpreter-pattern}
+
+**In one sentence:** represent the rules of a **tiny language** as objects that can evaluate themselves.
+
+**Everyday analogy:** reading sheet music: each symbol has a meaning, combined into a tune.
+
+**The problem:** business users want to combine rules like "VIP and amount over 100" without new code each time.
+
+**Example:**
+
 ```java
-class TaxVisitor implements Visitor {                         // the operation lives in the visitor; Node classes are untouched
-    public void visit(LineItem i) { total += i.price() * 0.2; }
-    public void visit(Group g)    { g.children().forEach(n -> n.accept(this)); }
+interface Expr { boolean eval(Order o); }
+
+record IsVip() implements Expr            { public boolean eval(Order o) { return o.isVip(); } }
+record Over(double min) implements Expr   { public boolean eval(Order o) { return o.total() > min; } }
+record And(Expr a, Expr b) implements Expr { public boolean eval(Order o) { return a.eval(o) && b.eval(o); } }
+
+Expr freeShipping = new And(new IsVip(), new Over(100));
+freeShipping.eval(order);
+```
+
+```mermaid
+flowchart TD
+  And --> IsVip
+  And --> Over["Over 100"]
+```
+
+**You already use it:** `java.util.regex.Pattern`, Spring Expression Language.
+
+**Trap:** rarely the right answer: for a real grammar use a parser library or an existing expression language. Never
+evaluate untrusted input with a powerful one.
+
+## 5. Application patterns
+
+Not GoF, but you meet them in every business application. Learn MVC, DTO and Repository first.
+
+### Q36. 🟢 What is MVC? {#mvc-pattern}
+
+**In one sentence:** split a user-facing feature into **Model** (data and rules), **View** (what is shown) and
+**Controller** (receives input and coordinates).
+
+**Everyday analogy:** a restaurant: the waiter (Controller) takes the order, the kitchen (Model) cooks, the plate (View)
+is what you see.
+
+**The problem:** SQL, business rules and HTML in one file: any change risks everything.
+
+**Example:**
+
+```java
+@Controller
+class OrderController {                                   // Controller
+    private final OrderService orders;
+    OrderController(OrderService orders) { this.orders = orders; }
+
+    @GetMapping("/orders/{id}")
+    String show(@PathVariable long id, Model model) {
+        model.addAttribute("order", orders.find(id));     // Model data
+        return "order";                                   // View: the order.html template
+    }
 }
 ```
+
+```mermaid
+flowchart LR
+  User --> Controller --> Model
+  Controller --> View --> User
+```
+
+**You already use it:** Spring MVC. In a REST API the "view" is the JSON.
+
+**Trap:** **fat controllers**. A controller translates HTTP; business rules belong in the model or service layer.
+
+### Q37. 🟢 What is a DTO? {#dto-pattern}
+
+**In one sentence:** a **Data Transfer Object** is a plain object that carries exactly the data crossing a boundary, for
+example your API's JSON.
+
+**Everyday analogy:** a business card: it shares what others need, not your whole personal file.
+
+**The problem:** returning the database entity exposes `passwordHash`, and renaming a column breaks every client.
+
+**Example:**
+
+```java
+@Entity class User { Long id; String email; String passwordHash; }   // database shape
+
+record UserDto(Long id, String email) {                             // API shape
+    static UserDto from(User u) { return new UserDto(u.id, u.email); }
+}
+
+@GetMapping("/users/{id}")
+UserDto get(@PathVariable Long id) { return UserDto.from(service.find(id)); }
+```
+
+**You already use it:** request and response records in any REST controller.
+
+**Trap:** DTOs for calls inside the same layer are busywork. For input, a DTO also stops a client from setting fields
+like `isAdmin` (**mass assignment**).
+
+### Q38. 🟢 What is the difference between DAO and Repository? {#dao-repository-pattern}
+
+**In one sentence:** both hide the database; a **DAO** (Data Access Object) speaks in **tables and queries**, a
+**Repository** speaks like a **collection of business objects**.
+
+**Everyday analogy:** DAO: the shelf codes of a warehouse. Repository: asking a librarian for "the books on my account".
+
+**The problem:** SQL spread through business code cannot be tested or changed easily.
+
+**Example:**
+
+```java
+class OrderDao {                                        // close to the database
+    void insertOrderRow(OrderRow row) { /* SQL */ }
+    void insertLineRow(LineRow row)   { /* SQL */ }
+}
+
+interface OrderRepository {                             // close to the business
+    Optional<Order> findById(OrderId id);
+    void save(Order order);                             // saves the order and its lines together
+}
+```
+
+```mermaid
+flowchart LR
+  Service --> Repository --> ORM["DAO / JPA / SQL"] --> DB[(Database)]
+```
+
+**You already use it:** Spring Data's `JpaRepository`.
+
+**Trap:** a generic repository exposing every query method leaks the database back into the business code. A Repository
+over an ORM that adds nothing can be skipped or kept minimal.
+
+### Q39. 🟢 What is the Null Object pattern? {#null-object-pattern}
+
+**In one sentence:** instead of `null`, pass an object that **safely does nothing**.
+
+**Everyday analogy:** a "do not disturb" answering machine instead of no phone at all.
+
+**The problem:** `if (notifier != null)` everywhere, and one forgotten check gives a `NullPointerException`.
+
+**Example:**
+
+```java
+interface Notifier { void send(String msg); }
+class EmailNotifier implements Notifier { public void send(String m) { /* ... */ } }
+class NoNotifier implements Notifier    { public void send(String m) { /* nothing */ } }
+
+class Checkout {
+    private final Notifier notifier;                  // never null
+    Checkout(Notifier notifier) { this.notifier = notifier; }
+    void done() { notifier.send("Thanks"); }          // no check needed
+}
+```
+
+**You already use it:** `Collections.emptyList()`, a no-op logger.
+
+**Trap:** it can **hide errors**. If a missing object is a bug, fail loudly. For "maybe no result", return `Optional`.
+
+### Q40. 🟡 What is the Specification pattern? {#specification-pattern}
+
+**In one sentence:** each business rule is an object answering **yes or no**, and rules can be combined with and, or, not.
+
+**Everyday analogy:** search filters in an online shop that you tick and combine.
+
+**The problem:** `findActiveVipWithBigOrders`, `findActiveVip`, `findVipWithBigOrders`... one method per combination.
+
+**Example:**
+
+```java
+record Customer(boolean active, boolean vip, int orders) { }
+
+Predicate<Customer> active = Customer::active;
+Predicate<Customer> vip    = Customer::vip;
+Predicate<Customer> loyal  = c -> c.orders() > 10;
+
+Predicate<Customer> eligible = active.and(vip.or(loyal));
+customers.stream().filter(eligible).toList();
+```
+
+```mermaid
+flowchart TD
+  AND --> active
+  AND --> OR
+  OR --> vip
+  OR --> loyal
+```
+
+**You already use it:** `Predicate`, and Spring Data's `Specification<T>` to build database queries the same way.
+
+**Trap:** an in-memory `Predicate` loads all rows before filtering; for large data use a specification that becomes SQL.
+
+### Q41. 🟡 What is Object Pool? {#object-pool-pattern}
+
+**In one sentence:** keep a set of expensive objects ready, **borrow** one, then **give it back**.
+
+**Everyday analogy:** rental bikes at a station.
+
+**The problem:** opening a database connection takes network round trips; doing it for every request is slow and can
+exhaust the database.
+
+**Example:**
+
+```java
+class Pool<T> {
+    private final BlockingQueue<T> free;
+    Pool(Collection<T> items) { free = new ArrayBlockingQueue<>(items.size(), false, items); }
+    T borrow() throws InterruptedException { return free.take(); }   // waits if none is free
+    void giveBack(T item) { free.add(item); }
+}
+
+T c = pool.borrow();
+try { use(c); }
+finally { pool.giveBack(c); }          // always
+```
+
+```mermaid
+flowchart LR
+  Request -->|borrow| Pool -->|give back| Pool
+```
+
+**You already use it:** HikariCP (JDBC connections), thread pools.
+
+**Trap:** not returning an object (a **leak**) empties the pool and everything waits. Use `try`/`finally`, set a timeout,
+and reset state before reuse. Do not pool cheap objects: the JVM allocates them faster.
+
+## 6. Concurrency patterns
+
+Ways to do several things at once safely. Learn Thread Pool first: the other two build on it.
+
+### Q42. 🟢 What is a Thread Pool? {#thread-pool-pattern}
+
+**In one sentence:** a fixed team of threads that takes tasks from a queue, instead of creating a thread per task.
+
+**Everyday analogy:** three supermarket checkouts and one line of customers.
+
+**The problem:** platform threads are expensive; 10,000 requests creating 10,000 threads can crash the service.
+
+**Example:**
+
+```java
+ExecutorService pool = new ThreadPoolExecutor(
+        4, 4, 0, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(100),                        // bounded queue
+        new ThreadPoolExecutor.CallerRunsPolicy());           // when full, the caller does the work
+
+pool.submit(() -> sendInvoice(order));
+pool.shutdown();
+```
+
+```mermaid
+flowchart LR
+  Tasks --> Q[(Queue)] --> T1[Thread 1]
+  Q --> T2[Thread 2]
+  Q --> T3[Thread 3]
+```
+
+**You already use it:** Tomcat request threads, `@Async`, `ForkJoinPool.commonPool()`.
+
+**Trap:** `Executors.newFixedThreadPool` has an **unbounded** queue: under load, memory grows until it dies. Java 21
+**virtual threads** are cheap and should not be pooled.
+
+### Q43. 🟡 What is Producer-Consumer? {#producer-consumer-pattern}
+
+**In one sentence:** some parts **produce** work, others **consume** it, with a queue between them.
+
+**Everyday analogy:** a kitchen's order rail: waiters hang tickets, cooks take them at their own pace.
+
+**The problem:** a fast producer overwhelms a slow consumer, or both are blocked waiting for each other.
+
+**Example:**
+
+```java
+BlockingQueue<Order> queue = new ArrayBlockingQueue<>(100);
+
+Runnable producer = () -> {
+    try { queue.put(nextOrder()); }          // waits when full: this is "backpressure"
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+};
+Runnable consumer = () -> {
+    try { while (true) process(queue.take()); }   // waits when empty
+    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+};
+```
+
+```mermaid
+flowchart LR
+  Producer -->|put| Q[(Bounded queue)] -->|take| Consumer
+```
+
+**You already use it:** inside every thread pool; across services with Kafka or RabbitMQ.
+
+**Trap:** an in-memory queue is lost on restart. If messages must survive, use a broker.
+
+### Q44. 🟡 What are Future and Promise? {#future-promise-pattern}
+
+**In one sentence:** an object standing for a result that **is not ready yet**.
+
+**Everyday analogy:** the buzzer a food stall hands you: you wait elsewhere, and it rings when the meal is ready.
+
+**The problem:** calling two slow services one after the other adds their durations.
+
+**Example:**
+
+```java
+var price = CompletableFuture.supplyAsync(() -> priceService.get(id), pool);
+var stock = CompletableFuture.supplyAsync(() -> stockService.get(id), pool);
+
+var page = price.thenCombine(stock, ProductPage::new)    // both run at the same time
+        .orTimeout(2, TimeUnit.SECONDS)
+        .exceptionally(e -> ProductPage.unavailable())
+        .join();
+```
+
+```mermaid
+flowchart LR
+  Start --> price --> Combine
+  Start --> stock --> Combine --> ProductPage
+```
+
+A **Future** is the read side ("give me the result"); a **Promise** is the write side that completes it. Java's
+`CompletableFuture` is both.
+
+**You already use it:** JavaScript `Promise` and `async`/`await`.
+
+**Trap:** calling `get()`/`join()` immediately makes it sequential again. Without an executor, `supplyAsync` uses the
+shared common pool, which blocking calls can starve.
+
+## 7. Distributed patterns
+
+For systems made of several services, where the network fails. Short versions here, with links to the full treatment.
+Learn Circuit Breaker first.
+
+### Q45. 🟡 What is a Circuit Breaker? {#circuit-breaker}
+
+**In one sentence:** after too many failures, **stop calling** the broken service for a while and fail fast.
+
+**Everyday analogy:** an electrical fuse box: it cuts the current before the house burns.
+
+**The problem:** every request waits for the timeout of a dead service, threads pile up, and your service dies too.
+
+**Example:**
+
+```java
+@CircuitBreaker(name = "payments", fallbackMethod = "later")      // Resilience4j
+PaymentResult charge(Payment p) { return paymentClient.charge(p); }
+
+PaymentResult later(Payment p, Throwable cause) { return PaymentResult.pending(); }
+```
+
+```mermaid
+stateDiagram-v2
+  Closed --> Open : too many failures
+  Open --> HalfOpen : after a pause
+  HalfOpen --> Closed : test calls succeed
+  HalfOpen --> Open : test calls fail
+```
+
+**Closed** = calls pass; **Open** = calls rejected immediately; **HalfOpen** = a few test calls.
+
+**Trap:** it does not replace timeouts, and the fallback must be honest (never report a payment as done). Full treatment:
+[Spring Q98](spring-architecture.md#circuit-breaker-pattern-service-need).
+
+### Q46. 🔴 What is a Saga? {#saga-pattern}
+
+**In one sentence:** a transaction across several services done as **steps**, each with an **undo step**.
+
+**Everyday analogy:** booking a trip: if the hotel fails, you cancel the flight you already booked.
+
+**The problem:** each service has its own database, so there is no single `ROLLBACK`.
+
+**Example:**
+
+```java
+void placeOrder(Order o) {
+    payments.charge(o);
+    try {
+        inventory.reserve(o);
+    } catch (OutOfStockException e) {
+        payments.refund(o);              // compensating action
+        orders.cancel(o);
+    }
+}
+```
+
+This shows the idea; a real saga stores its progress so it can resume after a crash.
+
+```mermaid
+flowchart LR
+  Charge --> Reserve --> Ship
+  Reserve -. failure .-> Refund
+```
+
+**Orchestration:** one coordinator calls the steps. **Choreography:** each service reacts to the previous one's event.
+
+**Trap:** others can see the intermediate state, and steps may run twice, so make them **idempotent** (running twice has
+the same effect as once). Full treatment: [System Design Q67](system-design.md#two-phase-commit-sagas-keep).
+
+### Q47. 🔴 What is the Transactional Outbox? {#transactional-outbox}
+
+**In one sentence:** write the message into a **table in the same transaction** as your data, and send it afterwards.
+
+**Everyday analogy:** putting a letter in your out-tray while filing the contract; the courier collects it later.
+
+**The problem:** saving to the database and publishing to Kafka are two systems: a crash in between loses one of them.
+
+**Example:**
+
+```java
+@Transactional
+void place(Order o) {
+    orderRepository.save(o);
+    outboxRepository.save(new OutboxMessage("order-placed", toJson(o)));   // same commit
+}
+// a separate relay reads the outbox table and publishes to Kafka
+```
+
+```mermaid
+flowchart LR
+  Service -->|one transaction| DB[(orders + outbox)]
+  DB --> Relay --> Kafka
+```
+
+**Trap:** the relay can send a message twice, so consumers must be idempotent. Full treatment:
+[Spring Q104](spring-architecture.md#kafkalistener-spring-kafka-outbox).
+
+### Q48. 🔴 What is CQRS? {#cqrs-pattern}
+
+**In one sentence:** **Command Query Responsibility Segregation**: one model to **write**, another to **read**.
+
+**Everyday analogy:** a shop's accounting books versus its window display: organised for different uses.
+
+**The problem:** one model tuned for safe writes is slow and awkward for complex screens.
+
+**Example:**
+
+```java
+class OrderCommands {                                   // writes: rules and consistency
+    void place(PlaceOrder cmd) { /* validate, save, publish event */ }
+}
+class OrderQueries {                                    // reads: ready-made view, no rules
+    List<OrderSummary> forCustomer(String id) { return summaryTable.findByCustomer(id); }
+}
+```
+
+```mermaid
+flowchart LR
+  Command --> W[(Write DB)] -->|events| R[(Read DB)] --> Query
+```
+
+**Trap:** separate databases mean the read side is **slightly late** (eventual consistency). Do not use it for simple
+CRUD. See [System Design P6](system-design.md#topic-architecture).
+
+## 8. Design judgment
+
+Knowing when **not** to use a pattern is what interviewers test in senior candidates. Read these after the patterns.
+
+### Q49. 🟡 What is the "anemic domain model" trap? {#anemic-domain-model-trap-uncritical}
+
+**In one sentence:** business objects that only hold data, while all the rules live elsewhere. (**Domain model** = the
+classes representing your business; **anemic** = lifeless.)
+
+**Everyday analogy:** a safe with no lock, relying on everyone to follow the rules.
+
+**The problem:** any code can put the object into an impossible state.
+
+**Example:**
+
+```java
+// Anemic: nothing stops a wrong state
+class Order { List<Item> items; String status; }
+class OrderService { void markShipped(Order o) { o.status = "SHIPPED"; } }   // even with no items
+
+// Rich: the object protects itself
+class Order {
+    private final List<Item> items = new ArrayList<>();
+    private Status status = Status.NEW;
+    void markShipped() {
+        if (items.isEmpty()) throw new IllegalStateException("cannot ship an empty order");
+        status = Status.SHIPPED;
+    }
+}
+```
+
+**Trap:** moving logic into Strategy or service classes can be good decoupling, or can empty the object. Ask: "**who can
+put this object into an invalid state?**"
+
+### Q50. 🔴 When is a pattern over-engineering, and how do you decide in a code review? {#design-pattern-engineering-right-call}
+
+**In one sentence:** when it prepares for a change that nobody can show is coming.
+
+**Everyday analogy:** building a six-lane highway to a house with one car.
+
+**The problem:** every reader must understand the extra layer, then discover it does nothing.
+
+**Example:**
+
+```java
+// Over-engineered
+interface PaymentProvider { Receipt charge(Money m); }   // one implementation
+class PaymentProviderFactory { }                         // creating that one implementation
+
+// Right-sized: a plain class until a second case is real
+class StripeClient { Receipt charge(Money m) { return null; } }
+```
+
+**In review, ask:** what is the second real case? Is it planned or imagined? The opposite mistake also exists: three
+near-identical `if` branches that already repeat deserve the refactor now.
+
+**Trap:** "it is more flexible" is not an argument without a named need (see S4). An interface at a real boundary (an
+external API you fake in tests) is justified with one implementation.
+
+### Q51. 🔴 How do GoF patterns relate to DDD's Repository, Factory and Aggregate? {#gof-creational-structural-patterns-relate}
+
+**In one sentence:** **DDD** (Domain-Driven Design: modelling code around the business) reuses these ideas for specific
+jobs.
+
+| DDD term | Plain meaning | Closest GoF idea |
+|---|---|---|
+| **Aggregate** | a group of objects changed together through one "root", which enforces the rules | none: it is a consistency boundary |
+| **Factory** | builds an Aggregate that is valid from the start | Factory / Builder |
+| **Repository** | loads and saves whole Aggregates, like a collection | a Facade over persistence |
+
+**Example:**
+
+```java
+class Order {                                   // Aggregate root: the only way to change its lines
+    private final List<OrderLine> lines = new ArrayList<>();
+    void addLine(Product p, int qty) {
+        if (qty <= 0) throw new IllegalArgumentException("qty");
+        lines.add(new OrderLine(p, qty));
+    }
+}
+class OrderFactory { Order fromCart(Customer c, Cart cart) { return new Order(); } }
+interface OrderRepository { Optional<Order> findById(OrderId id); void save(Order o); }
+```
+
+```mermaid
+flowchart LR
+  Factory -->|creates| A["Order (root) + OrderLines"]
+  Repository -->|loads and saves| A
+```
+
+**Trap:** one repository per **Aggregate**, not per table: a separate `OrderLineRepository` lets code bypass the rules.
+
+### Q52. 🔴 Design a plugin architecture with Strategy, Factory and a registry. {#design-plugin-architecture-using-strategy}
+
+**In one sentence:** a common contract, a lookup table of implementations, and one place that picks the right one.
+
+**Everyday analogy:** a power drill: one socket shape, many bits, pick the one you need.
+
+Three pieces:
+
+1. **Contract** (Strategy): the interface every plugin implements.
+2. **Registry:** where plugins are listed by key, without editing the host code (Spring `Map<String, Plugin>`, Java
+   `ServiceLoader`).
+3. **Lookup** (Factory): returns the plugin for a key.
+
+**Example:**
+
+```java
+interface PaymentPlugin { PaymentResult process(Payment p); }
+
+@Component("card")   class CardPlugin implements PaymentPlugin { /* ... */ }
+@Component("paypal") class PaypalPlugin implements PaymentPlugin { /* ... */ }
+
+@Component
+class PaymentPluginRegistry {
+    private final Map<String, PaymentPlugin> plugins;                 // Spring fills it: bean name -> bean
+    PaymentPluginRegistry(Map<String, PaymentPlugin> plugins) { this.plugins = plugins; }
+
+    PaymentPlugin get(String key) {
+        PaymentPlugin p = plugins.get(key);
+        if (p == null) throw new IllegalArgumentException("no plugin for " + key);   // fail fast
+        return p;
+    }
+}
+```
+
+```mermaid
+flowchart LR
+  Request -->|key| Registry
+  Registry --> CardPlugin
+  Registry --> PaypalPlugin
+```
+
+**Raise these yourself:** what happens for an unknown key (fail fast or default)? Do plugins depend on each other or on
+order? A flat registry cannot express that.
 
 ## 🎯 Real-world scenarios
 
 ### S1. Integration tests pass in isolation but fail intermittently when the full suite runs {#integration-tests-pass-isolation-but}
-- **Symptoms:** A test that asserts on some computed value fails only when run alongside other
-  tests, and only sometimes — rerunning just that test in isolation always passes.
+
+- **Symptoms:** A test fails only when run with other tests, and only sometimes; alone it always passes.
 
 > 🧠 **Try first:** Before opening the answer, write your first three hypotheses and the command or metric you would check for each.
 
 <details markdown="1">
 <summary>Show diagnosis, resolution & prevention</summary>
 
-- **Diagnosis:** Grep for a hand-rolled Singleton (Q1/Q15) touched by more than one test — a
-  static field retaining state (a cache, a counter, a "current tenant" holder) set by an earlier
-  test and never reset before the next one runs in the same JVM.
+- **Diagnosis:** Look for a hand-rolled Singleton ([Q8](#problem-singleton-solve-implement-thread),
+  [Q9](#many-senior-engineers-treat-singleton)) used by several tests: a static field (cache, counter, "current tenant") set
+  by one test and still there for the next one in the same JVM.
 - **Example:**
 
   ```java
   public enum TenantContext { INSTANCE; private String tenantId; /* set by test A, read by test B */ }
   ```
 
-- **See also:** [Testing S6](testing.md#test-passes-alone-but-fails), the general method for order-dependent tests (random order, bisection).
-- **Resolution:** Add an explicit reset/teardown for the Singleton's mutable state between tests,
-  or — the more durable fix — replace the Singleton with an injected, per-test-constructible
-  instance so each test naturally gets a fresh one with no shared static state at all.
-- **Prevention:** Treat any hand-rolled Singleton holding *mutable* state (not just a stateless
-  service) as a code-review flag; prefer DI-managed instances that tests can trivially construct
-  fresh (Q15).
+- **See also:** [Spring S27](spring-architecture.md#test-passes-alone-but-fails), the general method for order-dependent tests (random order, bisection).
+- **Resolution:** Reset the state between tests, or better, replace the Singleton with an injected instance so each test
+  gets a fresh one.
+- **Prevention:** Flag any Singleton holding **mutable** state in code review.
 
 </details>
 
 ### S2. Heap usage climbs steadily over days of uptime with no obvious spike {#heap-usage-climbs-steadily-days}
-- **Symptoms:** Memory grows roughly linearly with uptime (not with traffic volume specifically),
-  eventually ending in an `OutOfMemoryError`, with nothing in the logs pointing at a specific
-  request or feature.
+
+- **Symptoms:** Memory grows with uptime (not with traffic) and ends in an `OutOfMemoryError`; the logs show nothing.
 
 > 🧠 **Try first:** Before opening the answer, write your first three hypotheses and the command or metric you would check for each.
 
 <details markdown="1">
 <summary>Show diagnosis, resolution & prevention</summary>
 
-- **Diagnosis:** A heap dump's dominator tree shows one Observer/listener list (Q10/Q18) holding
-  thousands of references to objects that should have been short-lived — each one kept alive
-  purely by never having called `unsubscribe()`.
+- **Diagnosis:** The heap dump shows one listener list ([Q27](#happens-observer-subscribers-never-unregistered)) holding
+  thousands of objects that should be gone: nobody called `unsubscribe()`.
 - **Example:**
 
   ```text
@@ -904,65 +1915,54 @@ class TaxVisitor implements Visitor {                         // the operation l
   ```
 
 - **See also:** [Java Core S5](java-core-jvm.md#heap-usage-climbs-steadily-never), same symptom with a different cause (an unbounded `static` map).
-- **Resolution:** Add the missing `unsubscribe()` call at the subscriber's actual end-of-life
-  (request completion, component teardown), or switch to weak references for listeners whose
-  lifecycle genuinely can't be tracked precisely by the subject.
-- **Prevention:** Pair every `subscribe()` call site with a corresponding `unsubscribe()` in
-  review, and add a periodic metric on listener-list size in production so unbounded growth is
-  caught long before it reaches an OOM.
+- **Resolution:** Call `unsubscribe()` when the subscriber's life ends, or use weak references when that moment cannot be
+  known.
+- **Prevention:** Review `subscribe`/`unsubscribe` as a pair, and monitor the listener count.
 
 </details>
 
 ### S3. A one-line behavior change requires touching a five-layer decorator chain, and nobody is confident about the order {#one-line-behavior-change-requires}
-- **Symptoms:** A request to "log this before caching, not after" turns into a change nobody wants
-  to review, because the actual runtime order only exists implicitly, at each construction call
-  site, spread across the codebase.
+
+- **Symptoms:** "Log this before caching, not after" becomes a change nobody wants to review.
 
 > 🧠 **Try first:** Before opening the answer, write your first three hypotheses and the command or metric you would check for each.
 
 <details markdown="1">
 <summary>Show diagnosis, resolution & prevention</summary>
 
-- **Diagnosis:** The decorator chain (Q16) has grown past the point where its composition order
-  is self-evident from reading any single file — the order is a convention nobody wrote down.
+- **Diagnosis:** The chain ([Q18](#stacking-decorators-become-worse-inheritance)) is assembled in several places; the order is
+  a convention nobody wrote down.
 - **Example:**
 
   ```java
   return new AuthDecorator(new RetryDecorator(new CachingDecorator(new LoggingDecorator(
       new MetricsDecorator(realService)))));
-  // which of these five actually needs to run first, and why? not documented anywhere.
+  // which of these must run first, and why? not documented anywhere
   ```
 
-- **Resolution:** Extract the chain's construction into one named factory method with an inline
-  comment stating the required order and why, or replace the ad hoc nesting with an explicit,
-  ordered pipeline class that makes the sequence a visible list rather than nested constructor
-  calls.
-- **Prevention:** Cap decorator depth by convention (a review flag past 3-4 layers) and always
-  centralize the composition in one place instead of letting each call site assemble its own
-  ordering.
+- **Resolution:** Build the chain in one factory method with a comment giving the order and why, or use an explicit ordered
+  list.
+- **Prevention:** Limit depth by convention and compose in one place only.
 
 </details>
 
 ### S4. A "flexible" plugin abstraction has exactly one implementation a year after it shipped {#flexible-plugin-abstraction-has-exactly}
-- **Symptoms:** Code review flags an interface, a Factory, and a Strategy scaffold for "future
-  payment providers" — a year later, only the original provider was ever added.
+
+- **Symptoms:** An interface, a Factory and a Strategy were built for "future payment providers"; a year later there is
+  still one.
 
 > 🧠 **Try first:** Before opening the answer, write your first three hypotheses and the command or metric you would check for each.
 
 <details markdown="1">
 <summary>Show diagnosis, resolution & prevention</summary>
 
-- **Diagnosis:** The abstraction (Q22) was built for a speculative second case that never
-  materialized; every reader since has had to understand the indirection to make a change that,
-  in practice, only ever affects the one existing implementation.
-- **Resolution:** Collapse the interface and Factory back into the single concrete
-  implementation, keeping the code that's actually used simple; reintroduce the abstraction if
-  and when a second real case actually shows up, informed by what that second case actually
-  needs (which is often not what the original speculative interface guessed).
+- **Diagnosis:** The abstraction ([Q52](#design-plugin-architecture-using-strategy)) served an imagined case; every reader
+  since has paid for the extra layer.
+- **Resolution:** Collapse it back into the concrete class. Re-introduce it when a second real case exists and you know
+  what it needs.
 - **Example:**
 
   ```diff
-  // Collapsing the speculative layer (before -, after +)
   - interface PaymentProvider { Receipt charge(Money m); }
   - class PaymentProviderFactory { static PaymentProvider forName(String n) { return new StripeProvider(); } }
   + class StripeProvider { Receipt charge(Money m) { ... } }
@@ -970,96 +1970,110 @@ class TaxVisitor implements Visitor {                         // the operation l
   + StripeProvider p = new StripeProvider();
   ```
 
-- **Prevention:** Require a concrete, named second use case — not a hypothetical one — before
-  approving an interface with a single implementation in review (Q22).
+- **Prevention:** Require a named second use case before approving a single-implementation interface
+  ([Q50](#design-pattern-engineering-right-call)).
 
 </details>
 
 ### S5. A new payment method requires editing a 300-line `switch` in five places {#new-payment-method-requires-editing}
-- **Symptoms:** Each release adds a payment type and every release breaks an unrelated one.
+
+- **Symptoms:** Each release adds a payment type and breaks an unrelated one.
 
 > 🧠 **Try first:** Before opening the answer, write your first three hypotheses and the command or metric you would check for each.
 
 <details markdown="1">
 <summary>Show diagnosis, resolution & prevention</summary>
 
-- **Diagnosis:** Behaviour that varies by type is scattered across `switch`/`if` chains: an open-closed violation. Count the switches on the same type.
-- **Resolution:** Introduce a `PaymentMethod` interface (Strategy) with one class per type, selected by a map or Spring bean lookup; move each branch into its class, behind characterization tests first. With sealed types, keep `switch` only where it is exhaustive.
-- **Prevention:** Review rule: a second `switch` on the same type is the signal to extract a strategy.
+- **Diagnosis:** Behavior that varies by type is scattered across `switch`/`if` chains: an Open/Closed violation. Count
+  the switches on the same type.
+- **Resolution:** One `PaymentMethod` class per type ([Q23](#strategy-buy-large-switch-behavior)), selected by a map or Spring
+  bean lookup; write tests of the current behavior first, then move each branch. With sealed types, keep `switch` only
+  where it is exhaustive.
+- **Prevention:** A second `switch` on the same type is the signal to extract a strategy.
 
 </details>
 
 ## 🗣️ Commonly asked questions
 
-Questions that come up often in interviews on this topic (a typical set, not tied to one specific interview). Each has a short model answer: expand it with the sections above and say it aloud.
+Questions that come up often in interviews on this topic (a typical set, not tied to one specific interview). Each has a
+short model answer: expand it with the sections above and say it aloud.
 
-#### R1. Strategy vs State: what is the difference? {#strategy-state}
-**Answer:** Both swap behaviour behind an interface. Strategy is chosen by the client and the algorithms are independent (sort order, pricing); State changes by itself as the object moves through its lifecycle, and states know about transitions (order: NEW → PAID → SHIPPED).
+### R1. Strategy vs State: what is the difference? {#strategy-state}
 
-#### R2. Factory Method vs Abstract Factory. {#factory-method-abstract-factory-2}
-**Answer:** Factory Method is one creation method that subclasses or a config decide (one product). Abstract Factory creates a family of related products that must go together (e.g. UI widgets for one theme). Do not add either until you have two real variants.
+**Answer:** Both swap behavior behind an interface. Strategy is chosen by the client and the algorithms are independent
+(sort order, pricing); State changes by itself as the object moves through its lifecycle, and states know the transitions
+(order: NEW → PAID → SHIPPED).
 
-#### R3. Observer vs publish/subscribe. {#observer-publish-subscribe}
-**Answer:** Observer: the subject holds direct references to its observers and calls them in-process, synchronously. Pub/sub: a broker or event bus sits between publishers and subscribers, so they are decoupled in time and location (Spring `ApplicationEvent`, Kafka). Observer is simpler; pub/sub scales and survives restarts if the broker persists.
+### R2. Factory Method vs Abstract Factory. {#factory-method-abstract-factory-2}
+
+**Answer:** Factory Method is one creation method that a subclass decides (one product). Abstract Factory creates a family
+of related products that must go together (widgets of one theme). Add neither until you have two real variants.
+
+### R3. Observer vs publish/subscribe. {#observer-publish-subscribe}
+
+**Answer:** Observer: the subject holds direct references to its observers and calls them in-process, synchronously.
+Pub/sub: a broker or event bus sits in between, so publishers and subscribers do not know each other (Kafka, Spring
+application events). Observer is simpler; pub/sub with a persistent broker scales and survives restarts.
 
 ## 🎤 Oral quiz
 
-Ten questions picked across the levels. Answer each **aloud in 2–3 minutes** without looking, structuring it as context → options → decision → trade-offs. Then open the linked question and score yourself: **0** blank · **1** definition only · **2** plus an example · **3** plus trade-offs and a pitfall. Below 24/30, redo the weak ones after two weeks. Questions and scenarios are in the sections above.
+Ten questions across the groups. Answer each **aloud in 2–3 minutes** without looking, as context → options → decision →
+trade-offs. Then open the linked question and score yourself: **0** blank · **1** definition only · **2** plus an example
+· **3** plus trade-offs and a pitfall. Below 24/30, redo the weak ones after two weeks.
 
-1. Q1. What problem does Singleton actually solve, and how do you implement it thread-safely in Java?
-2. Q7. What specific problem does Facade solve for a complex subsystem?
-3. Q12. What does Command buy you beyond "just call the method directly," and what are its main use cases?
-4. Q15. Why do many senior engineers treat Singleton as an anti-pattern despite it being the "easiest" pattern to implement correctly?
-5. Q17. When does introducing Strategy add more complexity than a plain `if`/`switch` would?
-6. Q20. What's the concurrency trap with a shared, mutable Builder instance?
-7. Q21. Design a plugin architecture using Strategy, Factory, and a registry — walk through the pieces.
-8. Q24. Composite plus Visitor over a tree-shaped domain (e.g. nested billing rules or a file system) — what's the actual trade-off against adding methods directly to the tree nodes?
-9. S1. Integration tests pass in isolation but fail intermittently when the full suite runs
-10. S4. A "flexible" plugin abstraction has exactly one implementation a year after it shipped
+1. [Q5](#composition-over-inheritance) — Why favor composition over inheritance?
+2. [Q8](#problem-singleton-solve-implement-thread) — How do you write a thread-safe Singleton?
+3. [Q11](#factory-method-abstract-factory) — Factory Method or Abstract Factory?
+4. [Q19](#proxy-variants-differ-decorator) — Proxy or Decorator, and why does self-invocation skip `@Transactional`?
+5. [Q24](#introducing-strategy-add-more-complexity) — When is a plain `switch` better than Strategy?
+6. [Q30](#state-differ-strategy-given-class) — Model an order's lifecycle.
+7. [Q47](#transactional-outbox) — How do you save data and publish an event reliably?
+8. [Q52](#design-plugin-architecture-using-strategy) — Design a plugin architecture.
+9. S1. Integration tests pass in isolation but fail in the full suite.
+10. S4. A "flexible" abstraction has one implementation a year later.
 
 ## 📌 Cheat-sheet
 
-### Creational patterns (how objects get created)
+### Basics
 
-**Start here:** Singleton is usually a trap; Builder fixes long constructors; Factory hides which class you create; Prototype copies instead of building.
+- **Coupling / cohesion:** depend loosely on others; keep related things together.
+- **DRY / KISS / YAGNI:** one place per rule; simplest design; no imagined needs.
+- **Interface, composition, injection:** depend on interfaces, prefer "has a", receive dependencies from outside.
+- **SOLID:** one reason to change · extend without editing · subclasses keep promises · small interfaces · depend on
+  abstractions.
 
-- **Singleton** — one instance of a class with global access. *Use the Bill Pugh holder (a static inner class that creates it lazily) or an `enum` for thread-safety.*
-- **Singleton is an anti-pattern for real dependencies or mutable state** — it hides coupling and is hard to test. *Prefer a DI-managed scope instead (e.g. a Spring singleton bean).*
-- **Factory Method** — one product, created by a method that a subclass decides. *E.g. `createParser()` returns a `JsonParser` or `XmlParser` depending on the subclass.*
-- **Abstract Factory** — creates a whole *family* of related products guaranteed to be compatible with each other. *E.g. a "dark theme" factory gives you a matching dark Button + dark Checkbox.*
-- **Builder** — named, chainable construction with cross-field validation at `build()`, e.g. `new Pizza.Builder().size(12).cheese(true).build()`. *Earns its keep past ~3-4 optional parameters.*
-- **Builder is mutable** — the builder object itself changes as you chain calls. *Don't share one between threads (not thread-safe).*
-- **Prototype** — clone an expensive-to-build instance instead of calling `new`. *Prefer an explicit copy constructor over `Cloneable`, whose default is a shallow copy (the copy shares nested objects with the original).*
+### Creational (how objects get created)
 
-### Structural patterns (how objects are wired together)
+- **Singleton:** one instance; `enum` or holder class. *Often an anti-pattern: inject a bean instead.*
+- **Static / simple factory:** a named method that returns an object.
+- **Factory Method:** one product, chosen by a subclass. **Abstract Factory:** a matching family.
+- **Builder:** named steps then `build()`. *Never share a builder between threads.*
+- **Prototype:** copy a configured object. *Beware shallow copies.*
 
-**Start here:** Adapter converts, Facade simplifies, Decorator adds behavior, Proxy controls access — the last two look identical in code, the intent differs.
+### Structural (how objects are assembled)
 
-- **Adapter** — reconcile an incompatible interface (a "plug converter"). *Use it at a real boundary, usually a third-party library.*
-- **Object adapter** — the adapter holds the other object (composition) rather than extending it. *Java is always this form, since it has no multiple inheritance of classes.*
-- **Decorator** — same interface as the wrapped object, stacking extra behavior at runtime, e.g. `new BufferedInputStream(new FileInputStream(f))`. *Gives linear classes instead of an exponential subclass explosion.*
-- **Decorator ordering** — the order of wrapping changes the result (compress-then-encrypt differs from encrypt-then-compress). *It's a real constraint that is undocumented by default once you have more than a few layers.*
-- **Facade** — one simplified entry point over a complex subsystem. *Don't remove direct access to the subsystem for callers who need it.*
-- **Proxy** — same shape as Decorator, different intent: it controls *access* (virtual = lazy loading, protection = permission checks, remote = stands in for a distant object, logging). *See `spring-architecture.md` Q11/Q13 for `@Transactional`'s proxy in practice.*
+- **Adapter:** translate an interface. **Facade:** simplify a subsystem.
+- **Decorator:** add behavior by wrapping; order matters. **Proxy:** same shape, controls access.
+- **Composite:** one item and a group look the same. **Bridge:** two dimensions that vary separately.
+- **Flyweight:** share identical immutable objects.
 
-### Behavioral patterns (how objects collaborate)
+### Behavioral (how objects collaborate)
 
-**Start here:** Strategy swaps an algorithm, Observer broadcasts events, Template Method fixes a skeleton, Command turns a request into an object.
+- **Strategy:** swap an algorithm. **State:** behavior follows the lifecycle. **Template Method:** fixed step order.
+- **Observer:** notify subscribers; unsubscribe. **Mediator:** one coordinator.
+- **Command:** action as an object (queue, log, undo). **Memento:** snapshot to restore.
+- **Chain of Responsibility:** handlers in line, may stop. **Iterator:** next element.
+- **Visitor:** add operations without editing nodes. **Interpreter:** tiny rule language.
 
-- **Strategy** — interchangeable algorithms behind one interface, swappable at runtime (e.g. several `PaymentMethod` implementations). *Pays off for an open-ended or independently-testable set of variants, not 2-3 stable branches.*
-- **Observer** — decoupled publish/subscribe: subscribers get notified when something happens. *The trap: a subscriber that never calls `unsubscribe()` causes a slow, hard-to-attribute memory leak, not an exception.*
-- **Template Method** — a fixed algorithm skeleton (marked `final`) with overridable steps. *Subclasses customize behavior but can never reorder or skip the sequence.*
-- **Command** — a request wrapped as an object. *Earns its cost when something must be queued, logged, retried or undone; ceremony for a simple one-shot call otherwise.*
-- **State vs Strategy** — same shape, different driver: Strategy is chosen from outside by the client; State changes with the object's own lifecycle and its states trigger the transitions. *An `enum` + `switch` is enough for 2-3 trivial states.*
-- **Chain of Responsibility** — ordered handlers that may stop the chain (filters, middleware, approval rules). *Order is a hidden contract, and a forgotten `next` call swallows the request.*
+### Application, concurrency, distributed
 
-### Design judgment and architecture
+- **MVC:** model, view, controller. **DTO:** data crossing a boundary. **DAO / Repository:** tables vs business objects.
+- **Null Object:** do-nothing instead of `null`. **Specification:** combinable rules. **Object Pool:** borrow, give back.
+- **Thread Pool:** bounded threads and queue. **Producer-Consumer:** queue between speeds. **Future:** result later.
+- **Circuit Breaker:** fail fast. **Saga:** steps with undo. **Outbox:** message in the same commit. **CQRS:** separate
+  read and write models.
 
-**Start here:** a pattern must earn its place; ask for a concrete second use case before adding an abstraction.
+### Judgment
 
-- **Over-engineering test** — require a concrete second use case before approving an interface, Factory or Strategy with a single implementation. *A hypothetical future one doesn't count.*
-- **Anemic domain model** — behavior is stripped out into services while entities (e.g. `Order`) enforce no rules themselves. *Ask "who can put this object into an invalid state?", not "is the logic decoupled?"*
-- **Plugin architectures** — Strategy (the contract) + Factory/registry (lookup by key). *Decide unknown-key behavior (fail fast vs default) explicitly up front.*
-- **DDD tactical patterns** *(advanced)* — DDD (Domain-Driven Design) has its own building blocks that map onto GoF patterns. Repository ≈ Facade/Proxy over persistence. *Factory ≈ GoF Factory, scoped to keeping an Aggregate's invariants (its consistent cluster of objects) valid at construction.*
-- **Composite** *(advanced)* — treat a tree of objects (folder → files) uniformly through one interface.
-- **Visitor** *(advanced)* — moves an operation out of the node classes into a separate "visitor" object. *Adding operations becomes free but adding node types becomes expensive — the reverse of methods-on-nodes. Pick based on which axis actually changes more often.*
+- Ask for a **concrete second use case** before adding an abstraction.
+- **Anemic model:** ask who can put the object into an invalid state.

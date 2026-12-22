@@ -1,793 +1,754 @@
 # Full Stack & DevOps
 
-## 🟢 Fondamentaux
+Ce module suit une application depuis votre ordinateur jusqu'à la production. Il est organisé comme un **parcours d'apprentissage** : lisez-le de haut en bas si vous débutez, ou allez directement à un thème si vous révisez. Chaque thème commence par une analogie en langage courant, puis va de la question de base (🟢) au piège posé aux profils seniors (🟡) et à la question ouverte (🔴). Les commandes sont détaillées dans les notes [Linux](../notes/linux.md), [Git](../notes/git.md), [Docker](../notes/docker.md), [Kubernetes](../notes/kubernetes.md) et [Terraform](../notes/terraform.md).
 
-### REST
+**Légende :** 🟢 fondamentaux · 🟡 piège senior · 🔴 expert / ouvert. `Q` = question détaillée, `S` = scénario réel, `R` = question posée en entretien.
 
-#### Q1. Quels sont les principes fondamentaux d'une bonne conception d'API REST ? {#core-principles-good-rest-api}
-Modélisez les URLs autour de ressources (des noms), pas d'actions — `/orders/123`, et non `/getOrder?id=123` — et
-utilisez les méthodes HTTP pour exprimer l'action : `GET` (lecture, safe et idempotent), `POST` (création, non
-idempotent), `PUT` (remplacement complet, idempotent), `PATCH` (mise à jour partielle), `DELETE` (suppression,
-idempotent). Utilisez les codes de statut pour porter un vrai sens (`200`/`201`/`204` pour les variantes de succès,
-`400` pour une requête malformée, `401`/`403` pour les échecs d'authentification, `404` pour les ressources absentes, `409`
-pour un conflit, `422` pour des données sémantiquement invalides, `500` pour les erreurs serveur) plutôt que de toujours
-renvoyer `200` avec un indicateur d'erreur enfoui dans le corps. Imbriquez les ressources pour exprimer une véritable
-appartenance (`/orders/123/items`), gardez des réponses de forme cohérente d'un endpoint à l'autre, et versionnez
-l'API de manière délibérée (Q9) plutôt que de laisser des breaking changes partir silencieusement.
+**Exemple fil rouge :** une petite boutique en ligne. Le front est en **React**, l'API en **Spring Boot**, la base de données est **PostgreSQL**.
+
+```text
+navigateur  ->  fichiers React (HTML, JS, CSS)
+            ->  https://shop.example.com/api/orders  ->  Spring Boot  ->  PostgreSQL
+```
+
+## 🧭 Parcours
+
+1. [La vue d'ensemble](#topic-big-picture)
+2. [Linux](#topic-linux)
+3. [Réseau et HTTP](#topic-network)
+4. [Git](#topic-git)
+5. [Outils de build](#topic-build)
+6. [Docker](#topic-docker)
+7. [CI/CD](#topic-cicd)
+8. [Kubernetes](#topic-kubernetes)
+9. [Livrer sans risque](#topic-releases)
+10. [Configuration et secrets](#topic-config)
+11. [Infrastructure as code](#topic-iac)
+12. [Observabilité et dépannage](#topic-observability)
+
+Entraînez-vous ensuite avec les [scénarios réels](#scenarios), les [questions posées en entretien](#reported), le [quiz oral](#oral-quiz) et le [cheat-sheet](#cheat-sheet).
+
+## 📘 Thèmes
+
+### 1. La vue d'ensemble {#topic-big-picture}
+
+**L'image à retenir :** une chaîne de restaurants. Une recette est écrite (le code), cuisinée toujours de la même façon (le build), emballée dans des boîtes identiques (le conteneur), livrée aux restaurants (le déploiement), et quelqu'un vérifie que les clients sont servis (la supervision).
+
+#### Q1. 🟢 Comment le code passe-t-il de votre ordinateur à l'utilisateur ? {#code-laptop-to-user}
+**Réponse :** dans une équipe classique, chaque changement suit la même route :
+
+1. Vous écrivez le code et l'enregistrez avec **Git** (l'historique du code).
+2. Vous ouvrez une **pull request** (PR) : des collègues relisent le changement avant qu'il rejoigne la branche `main`.
+3. La **CI** (intégration continue : un serveur qui s'exécute automatiquement à chaque push) construit le code et lance les tests.
+4. Le résultat est empaqueté une seule fois en **artefact** : un jar, ou une **image de conteneur** (l'application et tout ce qu'il lui faut pour tourner).
+5. La **CD** (livraison continue) déploie cet artefact en **staging** (une copie pour répéter), puis en **production** (ce qu'utilisent les vrais utilisateurs).
+6. La **supervision** dit si ça fonctionne. Sinon, on revient à la version précédente (**rollback**).
+
+**DevOps** n'est pas d'abord un intitulé de poste : cela veut dire que ceux qui construisent le logiciel se soucient aussi de la façon dont il tourne.
 
 **Exemple :**
 
-```http
-GET    /orders/123            -> 200 OK            (sûr, idempotent)
-POST   /orders                -> 201 Created       Location: /orders/124
-PUT    /orders/123            -> 200 OK            (remplacement complet)
-PATCH  /orders/123            -> 200 OK            (partiel : {"status":"shipped"})
-DELETE /orders/123            -> 204 No Content
-GET    /orders/999            -> 404 Not Found
-POST   /orders {"qty": -1}    -> 422 Unprocessable Content
+```mermaid
+flowchart LR
+    A[Ordinateur] -->|git push| B[Pull request]
+    B --> C[CI : build + tests]
+    C --> D[(Registre d'images)]
+    D --> E[Staging]
+    E --> F[Production]
+    F --> G[Supervision]
+    G -->|bug ou idée| A
 ```
 
-#### Q2. Que montre `curl -v` d'un appel HTTPS, étape par étape ? {#curl-verbose-https-request-steps}
-**Réponse :** `curl -v` rend visible tout ce qui se passe entre la saisie d'une URL et la réponse : résolution DNS, connexion TCP (ou QUIC pour HTTP/3), handshake TLS (vérification du certificat : nom, dates, chaîne jusqu'à une autorité de confiance ; échange de clés), requête HTTP, puis réponse. HTTP/2 multiplexe les requêtes sur une seule connexion TCP ; HTTP/3 passe sur QUIC (UDP) pour supprimer le blocage en tête de ligne de TCP.
+**Pourquoi c'est un piège :** « ça marche sur ma machine », c'est l'étape 1 sur 6. Une fonctionnalité est terminée quand elle tourne en production et que vous pouvez voir qu'elle fonctionne.
+
+#### Q2. 🟢 Comment le front React, l'API et la base de données s'articulent-ils ? {#react-api-database-fit-together}
+**Réponse :**
+
+- Le code React est **construit** en fichiers statiques (HTML, JavaScript, CSS). Un serveur web ou un **CDN** (des serveurs proches des utilisateurs qui gardent des copies des fichiers) se contente de les envoyer.
+- Ces fichiers s'exécutent **dans le navigateur de l'utilisateur**. Le navigateur appelle ensuite l'API en HTTP.
+- L'API (Spring Boot) vérifie la requête, applique les règles métier et lit ou écrit dans la base.
+- **Seule l'API parle à la base de données.** Le navigateur, jamais.
+- Un **développeur full stack** sait suivre une fonctionnalité à travers toutes ces couches.
+
+**Exemple :**
+
+```text
+1. GET https://shop.example.com/          -> le serveur web renvoie index.html + app.js
+2. app.js s'exécute : fetch("/api/orders/123")
+3. Spring Boot : SELECT ... FROM orders WHERE id = 123
+4. 200 {"id":123,"status":"PAID"}         -> React l'affiche
+```
+
+**Pourquoi c'est un piège :** tout ce qui part dans le bundle JavaScript est public. Un mot de passe de base ou une clé d'API privée placés dans une variable d'environnement React sont lisibles par chaque visiteur.
+
+### 2. Linux {#topic-linux}
+
+**L'image à retenir :** un immeuble. Les programmes sont des locataires (**processus**), chacun a une carte d'identité (**utilisateur**), n'entre que dans certaines pièces (**droits**) et se joint par une porte numérotée (**port**).
+
+Les serveurs et les conteneurs tournent sous Linux : ces quelques notions reviennent partout ensuite.
+
+#### Q3. 🟢 Qu'est-ce qu'un processus, et comment l'arrêter proprement ? {#linux-process-signals}
+**Réponse :**
+
+- Un **processus** est un programme en cours d'exécution. Il a un numéro, le **PID**.
+- On l'arrête en lui envoyant un **signal** (un court message du système) :
+    - `SIGTERM` (15) : « termine et sors, s'il te plaît ». Le programme peut l'intercepter et faire le ménage.
+    - `SIGKILL` (9) : « arrête-toi tout de suite ». Le programme ne peut pas l'intercepter : rien n'est sauvegardé ni logué.
+- En se terminant, un processus renvoie un **code de sortie** : `0` = succès, le reste = échec. Un code supérieur à 128 veut dire « tué par un signal » : `143` = 128 + 15, `137` = 128 + 9.
+
+**Exemple :**
+
+```bash
+ps aux | grep java        # trouver le processus et son PID
+kill 4211                 # envoie SIGTERM : Spring Boot ferme ses connexions et sort
+kill -9 4211              # envoie SIGKILL : dernier recours seulement
+echo $?                   # code de sortie de la dernière commande
+```
+
+**Pourquoi c'est un piège :** utiliser `kill -9` par habitude. Les requêtes en cours sont coupées et aucun code d'arrêt ne s'exécute.
+
+#### Q4. 🟢 Comment fonctionnent les utilisateurs et les droits de fichiers sous Linux ? {#linux-users-permissions}
+**Réponse :**
+
+- Chaque fichier a un **propriétaire**, un **groupe** et des droits pour trois publics : propriétaire, groupe, autres.
+- Trois droits : **r** (lire), **w** (écrire), **x** (exécuter, ou entrer dans un dossier).
+- En chiffres : r = 4, w = 2, x = 1. Donc `640` = le propriétaire lit et écrit, le groupe lit, les autres rien.
+- **root** est l'administrateur et peut tout faire. Faites tourner les applications avec un utilisateur normal, pour qu'une application piratée ne puisse pas tout faire.
+
+**Exemple :**
+
+```bash
+ls -l app.conf            # -rw-r----- 1 shop shop 512 app.conf
+chmod 640 app.conf        # définir les droits
+chown shop:shop app.conf  # définir propriétaire et groupe (droits d'administrateur requis)
+chmod +x deploy.sh        # rendre un script exécutable
+```
+
+**Pourquoi c'est un piège :** « corriger » un `Permission denied` avec `chmod 777` laisse n'importe quel utilisateur ou processus modifier le fichier.
+
+#### Q5. 🟢 Un serveur se comporte mal : comment vérifier ports, logs, variables d'environnement et disque ? {#linux-ports-logs-env-disk}
+**Réponse :** quatre questions rapides couvrent la plupart des cas :
+
+- **Est-ce qu'il écoute ?** Un **port** est une porte numérotée sur une machine (80 HTTP, 443 HTTPS, 5432 PostgreSQL, 8080 un port applicatif courant).
+- **Que dit-il ?** Lisez les **logs**, les lignes que le programme écrit sur ce qu'il fait.
+- **Comment est-il configuré ?** Une **variable d'environnement** est une valeur nommée donnée à un processus à son démarrage.
+- **La machine est-elle pleine ?** Un disque plein ou plus de mémoire libre cassent les programmes de façon étrange.
+
+**Exemple :**
+
+```bash
+ss -ltnp                          # ports en écoute et processus derrière chacun
+tail -f /var/log/shop/app.log     # suivre un fichier de log
+journalctl -u shop -n 100         # logs d'un service systemd (systemd démarre et relance les services)
+env | grep DB_                    # variables d'environnement de votre shell
+df -h                             # espace disque libre
+free -h                           # mémoire libre
+```
+
+**Pourquoi c'est un piège :** redémarrer d'abord. Le redémarrage peut détruire les preuves, et le problème revient.
+
+### 3. Réseau et HTTP {#topic-network}
+
+**L'image à retenir :** envoyer un colis. On cherche l'adresse (**DNS**), on se rend à l'immeuble (**adresse IP**), on sonne à la bonne porte (**port**), on vérifie l'identité de qui ouvre (**TLS**), puis on remet sa demande (**HTTP**).
+
+#### Q6. 🟢 Que sont le DNS, les adresses IP, les ports et TCP ? {#dns-ip-port-tcp}
+**Réponse :**
+
+- Une **adresse IP** identifie une machine sur un réseau, par exemple `203.0.113.10`.
+- Un **port** identifie un programme sur cette machine.
+- Le **DNS** (Domain Name System) est l'annuaire : il transforme `shop.example.com` en adresse IP. Les réponses sont gardées en cache pendant une durée appelée **TTL**.
+- **TCP** est le protocole qui transporte les données de façon fiable : il ouvre une connexion, garde l'ordre et renvoie ce qui se perd. **UDP** envoie sans ces garanties.
+- `localhost` (`127.0.0.1`) veut dire « cette même machine ».
+
+**Exemple :**
+
+```bash
+dig +short shop.example.com        # DNS : nom -> adresse IP
+nc -vz shop.example.com 443        # puis-je ouvrir une connexion TCP vers ce port ?
+```
+
+Lire l'erreur indique où chercher :
+
+```text
+Could not resolve host   -> problème de DNS
+Connection refused       -> machine jointe, rien n'écoute sur ce port
+Connection timed out     -> aucune réponse : pare-feu, mauvaise adresse, machine arrêtée
+```
+
+**Pourquoi c'est un piège :** un changement DNS n'est pas instantané : les machines gardent l'ancienne adresse jusqu'à expiration du TTL.
+
+#### Q7. 🟢 Que sont HTTPS et les certificats TLS ? {#https-tls-certificates}
+**Réponse :**
+
+- **HTTP** est le protocole du web : un client envoie une requête, un serveur renvoie une réponse.
+- **HTTPS** est HTTP à l'intérieur de **TLS**, qui chiffre l'échange et prouve qui est le serveur.
+- Le serveur présente un **certificat** : « cette clé appartient à `shop.example.com`, valable jusqu'à telle date », signé par une **autorité de certification** (AC) à laquelle les navigateurs font confiance.
+- Les certificats **expirent**. Renouvelez-les automatiquement (voir S20).
+- **mTLS** (TLS mutuel) : les deux côtés présentent un certificat, souvent entre services.
+
+**Exemple :**
+
+```bash
+echo | openssl s_client -connect shop.example.com:443 -servername shop.example.com 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates
+```
+
+**Pourquoi c'est un piège :** désactiver la vérification des certificats (`curl -k`, un client Java qui accepte tout) pour « que ça marche » supprime la protection : quelqu'un placé au milieu peut se faire passer pour le serveur.
+
+#### Q8. 🟢 Que montre `curl -v` d'un appel HTTPS, étape par étape ? {#curl-verbose-https-request-steps}
+**Réponse :** `curl` est un client HTTP en ligne de commande. Avec `-v` (verbose), il montre tout ce qui se passe entre la saisie d'une URL et la réponse :
+
+1. **Résolution DNS** : le nom devient une adresse IP.
+2. **Connexion TCP** (ou **QUIC**, sur UDP, pour HTTP/3).
+3. **Handshake TLS** : le certificat est vérifié (nom, dates, chaîne jusqu'à une autorité de confiance) et les clés de chiffrement sont convenues.
+4. **Requête HTTP**, puis **réponse**.
+
+HTTP/2 envoie plusieurs requêtes à la fois sur une seule connexion TCP. HTTP/3 passe sur QUIC pour qu'un paquet perdu ne bloque plus toutes les autres requêtes (**blocage en tête de ligne**).
 
 **Exemple :**
 
 ```text
 $ curl -v https://api.example.com/trades/T1
-*   Trying 203.0.113.10:443...                          ← DNS résolu, ouverture de la connexion TCP
+*   Trying 203.0.113.10:443...                          <- DNS résolu, ouverture de la connexion TCP
 * Connected to api.example.com
-* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 ← handshake TLS terminé, clés de session échangées
-* Server certificate: subject: CN=api.example.com       ← certificat vérifié (nom, dates, chaîne jusqu'à une AC de confiance)
-> GET /trades/T1 HTTP/2                                 ← requête HTTP
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 <- handshake TLS terminé
+* Server certificate: subject: CN=api.example.com       <- certificat vérifié
+> GET /trades/T1 HTTP/2                                 <- requête
 > Host: api.example.com
 > Authorization: Bearer eyJhbGciOi...
-< HTTP/2 200                                            ← réponse
+< HTTP/2 200                                            <- réponse
 < content-type: application/json
 < cache-control: max-age=60
 ```
 
-### Containers
+**Pourquoi c'est un piège :** coller une sortie `curl -v` dans un ticket sans retirer l'en-tête `Authorization` donne votre jeton à tout le monde.
 
-#### Q3. Qu'est-ce qu'un container, et en quoi diffère-t-il fondamentalement d'une machine virtuelle ? {#container-fundamentally-differ-virtual-machine}
-Un container empaquette une application avec ses dépendances et partage le kernel de la machine hôte —
-c'est un processus isolé (via les namespaces Linux pour l'isolation et les cgroups pour les limites de ressources),
-et non un système d'exploitation séparé, ce qui le rend léger (démarre en millisecondes à secondes,
-image de petite taille) comparé à une VM, qui virtualise le matériel et exécute un OS invité complet et un kernel séparés
-(démarre en dizaines de secondes à minutes, empreinte bien plus grande). Le compromis :
-une VM offre une isolation plus forte (un kernel séparé signifie qu'un exploit au niveau du kernel dans une VM n'atteint pas
-automatiquement les autres) au prix d'un vrai coût en ressources ; le modèle à kernel partagé d'un container est
-plus léger et plus dense, mais implique que les containers d'un même hôte sont des processus isolés, pas des systèmes
-d'exploitation isolés.
+#### Q9. 🟡 Quelle est la différence entre un reverse proxy et un load balancer ? {#reverse-proxy-load-balancer}
+**Réponse :**
+
+- Un **reverse proxy** est la porte d'entrée : il reçoit les requêtes et les transmet au bon serveur derrière lui. Il peut aussi gérer HTTPS, servir les fichiers statiques, compresser et limiter les requêtes.
+- Un **load balancer** (répartiteur de charge) partage les requêtes entre plusieurs copies de la même application et cesse d'utiliser celles qui échouent à leur **health check** (une requête de test).
+- Un même outil fait souvent les deux : **nginx**, HAProxy, Traefik, ou un load balancer cloud.
+- **502** : le proxy a reçu une mauvaise réponse, ou aucune, de l'application. **504** : l'application a répondu trop lentement.
+
+**Exemple :**
+
+```nginx
+upstream api { server app1:8080; server app2:8080; }   # répartition de charge
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;                        # les fichiers React construits
+    location /     { try_files $uri /index.html; }     # les routes React survivent au rafraîchissement
+    location /api/ {                                   # reverse proxy vers Spring Boot
+        proxy_pass http://api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+**Pourquoi c'est un piège :** derrière un proxy, l'application voit l'adresse du proxy et du HTTP en clair. Sans les en-têtes `X-Forwarded-*`, les redirections et les IP clientes loguées sont fausses.
+
+> **Sujets voisins, traités dans le module API REST :** pourquoi le navigateur lève une [erreur CORS](rest-api.md#cors-csrf-basics), comment gérer les [gros envois et téléchargements](rest-api.md#file-upload-download), et comment [pousser des mises à jour](rest-api.md#push-updates-sse-websocket) (polling, SSE, WebSocket).
+
+### 4. Git {#topic-git}
+
+**L'image à retenir :** les sauvegardes d'un jeu vidéo. Chaque **commit** en est une, une **branche** est une partie parallèle, et le merge réunit deux parties.
+
+#### Q10. 🟢 À quoi ressemble le travail quotidien avec Git et les pull requests ? {#git-daily-workflow-pull-requests}
+**Réponse :**
+
+- Un **dépôt** (repository) contient le projet et son historique. **Remote** = la copie partagée (GitHub, GitLab).
+- Vous travaillez sur votre propre **branche**, pour que `main` fonctionne toujours.
+- Un changement suit : modifier, **stage** (`add` : choisir quoi enregistrer), **commit** (enregistrer en local), **push** (envoyer), ouvrir une **pull request**, obtenir une relecture et une CI verte, fusionner.
+- De petits commits et de petites pull requests sont relus plus vite et plus faciles à annuler.
 
 **Exemple :**
 
 ```bash
-# Un container n'est qu'un processus : il apparaît dans la liste des processus de l'hôte
-$ docker run -d --memory=256m --cpus=0.5 --name web nginx
-$ ps aux | grep "nginx: master"        # visible depuis l'hôte : même noyau
-$ docker exec web uname -r             # affiche la version du noyau de l'HÔTE
-$ cat /sys/fs/cgroup/system.slice/docker-*/memory.max   # limite cgroup : 268435456
+git switch main && git pull              # partir du code le plus récent
+git switch -c feat/order-filter          # nouvelle branche
+git add src/OrderController.java
+git commit -m "feat: filter orders by status"
+git push -u origin feat/order-filter     # puis ouvrir la pull request
 ```
 
-#### Q4. Expliquez comment fonctionnent les layers d'image Docker et le cache de build. {#docker-image-layers-build-caching}
-Chaque instruction d'un Dockerfile (`RUN`, `COPY`, `ADD`) crée un nouveau layer immuable empilé sur
-le précédent, et Docker met chaque layer en cache — si l'instruction d'un layer et ses entrées n'ont pas
-changé depuis le dernier build, Docker réutilise le layer en cache au lieu de le ré-exécuter, et
-tous les layers *après* le premier modifié doivent être reconstruits (le cache s'invalide à partir de ce point,
-pas de façon sélective). C'est pourquoi l'ordre des instructions compte pour la vitesse de build : placez d'abord les
-étapes qui changent peu (installation des paquets OS, restauration des dépendances depuis un fichier
-de lock) et en dernier celles qui changent souvent (copie du code source de l'application), afin qu'une modification
-du code source n'invalide et ne reconstruise que les derniers layers plutôt que l'image entière, y compris
-le re-téléchargement inutile des dépendances.
+**Pourquoi c'est un piège :** `git add .` sans lire `git status` avant commite des mots de passe, des dossiers de build et des fichiers de debug. Listez-les dans `.gitignore`.
+
+#### Q11. 🟢 Comment résoudre un conflit et annuler une erreur dans Git ? {#git-conflicts-undo}
+**Réponse :**
+
+- Un **conflit** survient quand deux branches ont modifié les mêmes lignes. Git marque les deux versions ; vous gardez le bon résultat, retirez les marqueurs, faites `add` et continuez.
+- Pour annuler, choisissez selon la situation :
+
+| Situation | Commande |
+|---|---|
+| Jeter une modification locale non commitée | `git restore fichier` |
+| Retirer un fichier du stage | `git restore --staged fichier` |
+| Corriger le dernier commit (non poussé) | `git commit --amend` |
+| Annuler un commit déjà poussé | `git revert <hash>` (ajoute un commit inverse) |
+| Retrouver un commit « perdu » | `git reflog` |
+
+**Exemple :**
+
+```text
+<<<<<<< HEAD
+int pageSize = 20;
+=======
+int pageSize = 50;
+>>>>>>> feat/order-filter
+```
+
+```bash
+git add OrderController.java && git rebase --continue   # ou : git merge --continue
+```
+
+**Pourquoi c'est un piège :** `git reset --hard` et `git push --force` détruisent du travail, le vôtre ou celui des collègues. Sur une branche partagée, utilisez `git revert`.
+
+#### Q12. 🟡 Merge ou rebase : quelle différence, et Git Flow ou trunk-based ? {#git-merge-vs-rebase-git-flow-trunk-based}
+**Réponse :**
+
+- Le **merge** réunit deux branches et conserve l'historique réel, avec un **commit de merge**.
+- Le **rebase** rejoue vos commits au-dessus de l'autre branche. L'historique est linéaire, mais les commits sont réécrits (nouveaux **hashs**, leurs identifiants).
+- Règle : rebasez votre branche locale sur `main` pour la mettre à jour. Ne rebasez **jamais** une branche que d'autres ont déjà récupérée. `git reflog` retrouve l'état précédent en cas d'erreur.
+- **Git Flow** utilise des branches longues (`develop`, `release`, `hotfix`) : adapté aux livraisons planifiées.
+- **Trunk-based** utilise des branches courtes fusionnées souvent dans `main`, avec des **feature flags** pour cacher le travail inachevé : adapté au déploiement continu.
+
+**Exemple :**
+
+```text
+git merge feature                      git rebase main (sur feature), puis git merge --ff-only feature
+*   M  Merge branch 'feature'          * C'  feature : commit 2   (nouveaux hashs)
+|\                                     * B'  feature : commit 1
+| * C  feature : commit 2              * D   main : commit
+| * B  feature : commit 1              * A
+* | D  main : commit
+|/
+* A
+```
+
+**Pourquoi c'est un piège :** rebaser une branche partagée laisse chaque collègue avec un historique qui ne correspond plus.
+
+#### Q13. 🟡 Comment utiliser `git bisect` pour trouver le commit qui a introduit un bug ? {#git-bisect-find-commit-introduced}
+**Réponse :** `bisect` fait une **recherche dichotomique** dans l'historique : il coupe l'intervalle en deux à chaque étape.
+
+1. `git bisect start`, puis marquez un commit cassé (`bad`) et un commit sain (`good`).
+2. Git extrait le commit du milieu. Vous le testez et répondez `good` ou `bad`.
+3. Répétez jusqu'à ce qu'il reste un seul commit. 200 commits demandent environ 8 étapes.
+4. `git bisect reset` vous ramène où vous étiez.
+
+Si un script sait distinguer le bon du mauvais (code de sortie 0 ou non), `git bisect run` fait tout seul.
+
+**Exemple :**
+
+```bash
+git bisect start
+git bisect bad HEAD
+git bisect good v2.3.0
+git bisect run ./run-failing-test.sh
+git bisect reset
+```
+
+**Pourquoi c'est un piège :** lire 200 commits pour deviner le coupable, ou tester à la main ce qu'un script pourrait tester.
+
+### 5. Outils de build {#topic-build}
+
+**L'image à retenir :** une recette avec sa liste d'ingrédients. L'outil va chercher les ingrédients, cuisine toujours dans le même ordre et produit le même plat.
+
+#### Q14. 🟢 À quoi servent Maven, Gradle et npm ? {#build-tools-maven-gradle-npm}
+**Réponse :** un **outil de build** télécharge les **dépendances** (les bibliothèques utilisées), compile, teste et empaquette.
+
+- **Java :** **Maven** (`pom.xml`, étapes fixes : `compile`, `test`, `package`, `verify`, `install`, `deploy`) ou **Gradle** (`build.gradle.kts`, des tâches, plus de cache).
+- **JavaScript :** **npm** (`package.json` liste les dépendances et les scripts). Un **bundler** comme Vite transforme les sources React en quelques petits fichiers pour le navigateur.
+- Utilisez le **wrapper** (`./mvnw`, `./gradlew`) pour que tout le monde, CI comprise, ait la même version de l'outil.
+
+**Exemple :**
+
+```bash
+./mvnw clean verify        # compilation, tests unitaires et d'intégration -> target/shop.jar
+java -jar target/shop.jar
+
+npm ci                     # installe exactement ce que dit le lock file
+npm test
+npm run build              # -> dist/ (fichiers statiques)
+```
+
+**Pourquoi c'est un piège :** sauter les tests (`-DskipTests`) pour « gagner du temps » dans un pipeline livre du code que personne n'a vérifié.
+
+#### Q15. 🟡 Que sont les artefacts, les versions et les lock files, et pourquoi comptent-ils ? {#artifacts-versions-lock-files}
+**Réponse :**
+
+- Un **artefact** est le produit d'un build : un jar, un dossier de fichiers statiques, une image de conteneur. Il est rangé dans un **dépôt** ou un **registre** (Nexus, Artifactory, un registre Docker).
+- **Versionnage sémantique** `MAJEURE.MINEURE.CORRECTIF` : la majeure casse la compatibilité, la mineure ajoute, le correctif répare. Une version Maven `-SNAPSHOT` peut changer ; une release, jamais.
+- Un **lock file** (`package-lock.json`) enregistre la version exacte de chaque dépendance, y compris indirecte, pour que deux builds soient identiques.
+
+**Exemple :**
+
+```json
+"dependencies": { "react": "^19.0.0" }
+```
+
+`^19.0.0` accepte toute version `19.x`. Le lock file fige celle réellement installée ; `npm ci` installe celle-là et échoue si les deux fichiers ne concordent pas.
+
+**Pourquoi c'est un piège :** ne pas commiter le lock file, ou utiliser `latest` / `SNAPSHOT` en production : le même commit peut alors produire deux programmes différents.
+
+### 6. Docker {#topic-docker}
+
+**L'image à retenir :** les conteneurs maritimes. Quel que soit le contenu, la boîte a une forme standard : tout bateau, grue ou camion peut la transporter. Une **image** est le modèle scellé de la boîte ; un **conteneur** est une boîte en service.
+
+#### Q16. 🟢 Qu'est-ce qu'un conteneur, et en quoi diffère-t-il d'une machine virtuelle ? {#container-fundamentally-differ-virtual-machine}
+**Réponse :**
+
+- Un **conteneur** empaquette une application avec ses dépendances et **partage le noyau de l'hôte** (le cœur du système d'exploitation). C'est un processus isolé : les **namespaces** Linux lui cachent le reste de la machine et les **cgroups** limitent son CPU et sa mémoire.
+- Une **machine virtuelle** (VM) imite le matériel et fait tourner un système complet avec son propre noyau.
+
+| | Conteneur | VM |
+|---|---|---|
+| Démarre en | millisecondes à secondes | dizaines de secondes à minutes |
+| Taille | petite | grosse |
+| Isolation | plus faible (noyau partagé) | plus forte (noyau propre) |
+
+**Exemple :**
+
+```bash
+docker run -d --memory=256m --cpus=0.5 --name web nginx
+ps aux | grep "nginx: master"    # sur un hôte Linux, le conteneur est un processus ordinaire
+docker exec web uname -r         # affiche la version du noyau de l'HÔTE
+```
+
+**Pourquoi c'est un piège :** « un conteneur est une petite VM ». Une faille du noyau touche tous les conteneurs de l'hôte.
+
+#### Q17. 🟢 Quelles commandes Docker utilise-t-on tous les jours ? {#docker-everyday-commands}
+**Réponse :**
+
+- Un **Dockerfile** est la recette écrite. `build` en fait une **image** ; `run` démarre un **conteneur** à partir de l'image.
+- `-p 8080:80` publie un port (**hôte:conteneur**). `-d` exécute en arrière-plan. `-e` définit une variable d'environnement.
+- Pour comprendre un problème : `ps`, `logs`, `exec`, `inspect`.
+
+**Exemple :**
+
+```bash
+docker build -t shop-api:1.4.2 .
+docker run -d --name api -p 8080:8080 -e DB_HOST=db shop-api:1.4.2
+docker ps -a                  # tous les conteneurs, y compris arrêtés
+docker logs -f api            # suivre la sortie
+docker exec -it api sh        # un shell dans le conteneur
+docker stop api && docker rm api
+```
+
+**Pourquoi c'est un piège :** réparer à la main dans un conteneur en marche. La réparation disparaît avec le conteneur ; modifiez le Dockerfile et reconstruisez.
+
+#### Q18. 🟢 Comment fonctionnent les couches d'image et le cache de build ? {#docker-image-layers-build-caching}
+**Réponse :**
+
+- Chaque ligne `RUN`, `COPY` ou `ADD` crée une **couche**, une tranche en lecture seule empilée sur la précédente.
+- Docker met les couches **en cache** : si une ligne et ses fichiers d'entrée n'ont pas changé, elle n'est pas réexécutée.
+- Après la première ligne modifiée, **toutes** les couches suivantes sont reconstruites.
+- Placez donc ce qui change rarement au début (les dépendances) et ce qui change souvent à la fin (votre code).
 
 **Exemple :**
 
 ```dockerfile
 FROM node:22-slim
 WORKDIR /app
-# Change rarement -> layer en cache : invalidé seulement si le lockfile change
+# Change rarement : reconstruit seulement si le lock file change
 COPY package.json package-lock.json ./
 RUN npm ci
-# Change à chaque commit -> en dernier, seuls ce layer et les suivants sont reconstruits
+# Change à chaque commit : seules cette ligne et les suivantes sont reconstruites
 COPY . .
 RUN npm run build
-CMD ["node", "dist/server.js"]
-# Inversez l'ordre (COPY . . d'abord) et chaque modification relance npm ci
 ```
 
-#### Q5. Volumes Docker vs bind mounts vs layer inscriptible du container — où doivent vivre les données ? {#docker-volumes-bind-mounts-container}
-Le filesystem propre d'un container est un mince **layer inscriptible** au-dessus des layers d'image en lecture seule : il
-démarre vite, mais tout ce qu'il contient disparaît quand le container est supprimé, et les écritures lourdes
-via le storage driver en copy-on-write sont plus lentes qu'avec un vrai volume. Tout ce qui doit
-survivre à la vie d'un container — le répertoire de données d'une base, les fichiers uploadés — doit se trouver en dehors. Un
-**named volume** (`docker run -v pgdata:/var/lib/postgresql/data`) est créé et géré par
-Docker, vit dans l'espace propre à Docker sur l'hôte, fonctionne de la même façon sur tous les OS, est portable entre
-containers, est le bon choix par défaut pour les données persistantes, et peut être sauvegardé ou piloté par un plugin
-de volume (NFS, disque cloud). Un **bind mount** (`-v $(pwd)/src:/app/src`) mappe un chemin précis de l'hôte dans
-le container : idéal en développement, où les modifications de votre éditeur doivent être visibles immédiatement dans le container,
-mais il lie le container à l'organisation des répertoires et aux permissions de l'hôte (le problème classique
-« les fichiers créés par le container appartiennent à root sur mon hôte », ou l'inverse sous Linux avec des
-UIDs différents) et il est plus lent sur macOS/Windows à cause de la couche de partage de fichiers de la VM. Un mount `tmpfs` est
-uniquement en mémoire, utile pour des secrets ou des fichiers temporaires qui ne doivent jamais toucher le disque. Kubernetes fait la même
-distinction : `emptyDir` pour les données temporaires liées à la vie du pod, et un `PersistentVolumeClaim` pour les données
-qui doivent lui survivre. Le point d'entretien est le mode de défaillance : un container de base de données lancé sans
-volume perd toutes ses données au `docker rm`, et `docker compose down -v` supprime aussi les volumes.
+**Pourquoi c'est un piège :** `COPY . .` avant `npm ci` retélécharge toutes les dépendances à la moindre modification du code.
+
+#### Q19. 🟡 Que résout un build multi-étapes ? {#dockerfile-instruction-order-matter-both}
+**Réponse :**
+
+- Construire demande des outils lourds : un **JDK** (compilateur), Maven et son cache, ou `node_modules`. Exécuter en demande bien moins : un **JRE** (le seul moteur Java) et le jar.
+- Un Dockerfile **multi-étapes** construit dans une première étape, puis copie seulement le résultat dans une petite image finale.
+- L'image est plus petite, plus rapide à transférer et contient moins de choses attaquables.
+- Avec un bon ordre des lignes (Q18), on obtient des builds rapides et de petites images.
+
+**Exemple :**
+
+```dockerfile
+FROM eclipse-temurin:21-jdk AS build
+WORKDIR /app
+COPY . .
+RUN ./mvnw -q package
+
+FROM eclipse-temurin:21-jre-alpine
+COPY --from=build /app/target/app.jar /app.jar
+CMD ["java", "-jar", "/app.jar"]
+```
+
+**Pourquoi c'est un piège :** « le build passe, l'image tourne, c'est fini ». Une image à une seule étape expédie en silence toute la chaîne d'outils en production.
+
+#### Q20. 🟡 `CMD` ou `ENTRYPOINT`, et pourquoi ne pas tourner en root ? {#cmd-entrypoint-non-root}
+**Réponse :**
+
+- `ENTRYPOINT` est le programme toujours exécuté. `CMD` donne des arguments par défaut (ou une commande par défaut) que `docker run` peut remplacer.
+- Utilisez la **forme exec** `["java", "-jar", "/app.jar"]` : votre programme devient le processus 1 et reçoit `SIGTERM`. En **forme shell** `java -jar /app.jar`, un shell peut le recevoir à sa place et l'application est tuée sans s'arrêter proprement.
+- Par défaut, un conteneur tourne en **root**. Ajoutez `USER` pour qu'une application piratée ait peu de droits.
+
+**Exemple :**
+
+```dockerfile
+FROM eclipse-temurin:21-jre-alpine
+RUN addgroup -S app && adduser -S app -G app
+COPY app.jar /app.jar
+USER app
+ENTRYPOINT ["java", "-jar", "/app.jar"]
+CMD ["--spring.profiles.active=prod"]
+```
+
+**Pourquoi c'est un piège :** un mot de passe écrit dans un Dockerfile (`ENV`, ou un `.env` copié) reste dans l'image pour quiconque peut la télécharger. Ajoutez un `.dockerignore` et passez les secrets à l'exécution.
+
+#### Q21. 🟢 Où doivent vivre les données : volumes, bind mounts ou le conteneur lui-même ? {#docker-volumes-bind-mounts-container}
+**Réponse :**
+
+- Un conteneur a une fine **couche d'écriture** au-dessus de l'image. Elle **disparaît quand le conteneur est supprimé**.
+- Un **volume nommé** est un stockage géré par Docker qui survit au conteneur. C'est le choix par défaut pour une base de données ; il se sauvegarde.
+- Un **bind mount** branche un dossier de votre machine dans le conteneur. Pratique en développement (les modifications sont visibles tout de suite), mais il dépend des dossiers et des droits de l'hôte, et il est plus lent sur macOS et Windows.
+- Un montage **tmpfs** ne vit qu'en mémoire : pour les secrets ou les fichiers temporaires.
+- Kubernetes a la même idée : `emptyDir` (temporaire) et `PersistentVolumeClaim` (durable).
 
 **Exemple :**
 
 ```bash
 # Volume nommé : les données survivent à docker rm
 docker run -d --name db -v pgdata:/var/lib/postgresql/data -e POSTGRES_PASSWORD=secret postgres:17
-docker rm -f db && docker run -d --name db -v pgdata:/var/lib/postgresql/data -e POSTGRES_PASSWORD=secret postgres:17   # mêmes données
-
-# Bind mount (dev) : les modifications de l'hôte sont visibles immédiatement dans le container
-docker run --rm -v "$(pwd)/src:/app/src" -p 3000:3000 my-app-dev
-
-# tmpfs : en mémoire uniquement, jamais écrit sur disque
-docker run --rm --tmpfs /run/secrets:rw,size=1m my-app
+docker rm -f db
+# Bind mount pour le développement
+docker run --rm -v "$(pwd)/src:/app/src" -p 3000:3000 shop-web-dev
+# En mémoire seulement
+docker run --rm --tmpfs /run/secrets:rw,size=1m shop-api
 ```
 
-### Kubernetes
+**Pourquoi c'est un piège :** une base sans volume perd tout au `docker rm`. `docker compose down -v` supprime aussi les volumes.
 
-#### Q6. Qu'est-ce qu'un Pod Kubernetes, et pourquoi Kubernetes n'exécute-t-il pas simplement les containers directement ? {#kubernetes-pod-doesn-kubernetes-just}
-Un Pod est la plus petite unité déployable dans Kubernetes — un ou plusieurs containers toujours
-schedulés ensemble sur le même node, qui partagent un network namespace (ils peuvent donc se joindre via
-`localhost` et partagent une seule IP), et peuvent partager des volumes de stockage. Kubernetes ne gère pas les containers
-nus directement parce que la plupart des vrais workloads ont besoin de ce regroupement « toujours colocalisés, toujours
-co-schedulés » — un container applicatif principal plus un sidecar (un log shipper, un proxy de service
-mesh) qui doit tourner à ses côtés sur le même node et partager son réseau — et l'abstraction Pod
-donne à Kubernetes une seule unité à scheduler, à health-checker et à scaler dans son ensemble, plutôt que
-d'avoir à raisonner sur des containers faiblement couplés qui ont simplement besoin d'être à proximité les uns des autres.
+#### Q22. 🟢 Comment les conteneurs communiquent-ils, et qu'est-ce qu'un registre ? {#docker-networking-registry}
+**Réponse :**
+
+- Sur un **réseau** défini par vous, les conteneurs se joignent **par leur nom**.
+- `localhost` dans un conteneur désigne **ce conteneur**, pas votre machine. Pour joindre votre machine, utilisez `host.docker.internal` (intégré à Docker Desktop ; à ajouter avec `--add-host` sous Linux).
+- Publier un port (`-p`) ne sert qu'à être joint depuis l'extérieur.
+- Un **registre** stocke des images (Docker Hub, GitHub, AWS ECR). On fait `push` après le build et `pull` pour exécuter. Un **tag** (`1.4.2`) peut être déplacé ; un **digest** (`sha256:…`) désigne toujours la même image.
+
+**Exemple :**
+
+```bash
+docker network create shop
+docker run -d --name db  --network shop -e POSTGRES_PASSWORD=secret postgres:17
+docker run -d --name api --network shop -e DB_HOST=db shop-api:1.4.2
+docker tag shop-api:1.4.2 registry.example.com/shop-api:1.4.2
+docker push registry.example.com/shop-api:1.4.2
+```
+
+**Pourquoi c'est un piège :** déployer `latest`. On ne sait pas quelle version tourne, et deux machines peuvent en exécuter deux différentes.
+
+#### Q23. 🟢 Qu'est-ce que Docker Compose ? {#docker-compose-basics}
+**Réponse :**
+
+- **Compose** décrit plusieurs conteneurs dans un fichier YAML et les démarre ensemble : toute votre stack sur votre ordinateur en une commande.
+- Chaque **service** est joignable par son nom.
+- `depends_on` seul attend seulement que le conteneur **démarre**. Ajoutez un **healthcheck** pour attendre qu'il soit **prêt**.
 
 **Exemple :**
 
 ```yaml
-apiVersion: v1
-kind: Pod
-metadata: { name: web }
-spec:
-  containers:
-    - name: app
-      image: my-app:1.4.2
-      ports: [{ containerPort: 8080 }]
-    - name: log-shipper                    # sidecar : même nœud, même IP, partage le volume
-      image: fluent/fluent-bit:3.1
-      volumeMounts: [{ name: logs, mountPath: /var/log/app }]
-  volumes:
-    - name: logs
-      emptyDir: {}                         # vit et meurt avec le Pod
-# l'app joint le sidecar via localhost ; les deux sont planifiés et scalés comme une seule unité
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: secret }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+  api:
+    build: .
+    environment: { DB_HOST: db, DB_PASSWORD: secret }
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  pgdata:
 ```
 
-#### Q7. Un pod ne fonctionne pas — quelles sont vos premières commandes `kubectl`, dans l'ordre ? {#pod-isn-working-first-kubectl}
-Allez de « dans quel état est-il ? » à « pourquoi ? » sans deviner. `kubectl get pods -o wide` montre le statut,
-les restarts, le node et l'IP : le statut restreint déjà le champ (`Pending` = problème de scheduling,
-`ImagePullBackOff` = image ou credentials du registry, `CrashLoopBackOff` = le processus démarre et meurt,
-`Running` mais `0/1 READY` = readiness probe en échec). Ensuite `kubectl describe pod <name>` — lisez d'abord la section
-**Events** en bas : elle signale les `FailedScheduling` (CPU insuffisant, taints,
-volume non lié), les probes en échec, les OOM kills ou les erreurs de pull d'image, et le bloc `Last State` montre le
-code de sortie et la raison du container précédent (`OOMKilled`, `Error`, exit 137/143). Puis
-`kubectl logs <pod>` pour la sortie de l'application — et `--previous` pour un container qui a déjà
-redémarré, car l'instance courante n'a peut-être encore rien loggé — avec `-c <container>` dans un
-pod multi-containers. S'il tourne mais se comporte mal, `kubectl exec -it <pod> -- sh` pour l'examiner (résolutions DNS,
-`curl` vers une dépendance, variables d'environnement), ou `kubectl debug` avec un container éphémère quand l'image n'a pas de shell.
-Pour les problèmes de trafic, vérifiez la couche au-dessus : `kubectl get endpoints <service>` (vide = problème de selector ou de
-readiness, S4) et `kubectl get events --sort-by=.lastTimestamp` pour le namespace. Ce n'est
-qu'ensuite qu'on sort `top`, les conditions du node, ou le statut de rollout du controller
-(`kubectl rollout status deploy/<name>`). L'habitude qui distingue les seniors est de lire les Events et les
-logs `--previous` *avant* de changer quoi que ce soit.
+```bash
+docker compose up -d --build
+docker compose logs -f api
+docker compose down          # ajoutez -v seulement pour supprimer les données
+```
+
+**Pourquoi c'est un piège :** Compose est parfait pour le développement et une seule machine. Il ne déplace pas les conteneurs ailleurs quand une machine meurt ; c'est le travail de Kubernetes.
+
+#### Q24. 🟡 Un conteneur sort avec le code 137 : comment diagnostiquer ? {#diagnosing-docker-container-exits-code}
+**Réponse :**
+
+- `137` = 128 + 9 : le processus a reçu `SIGKILL` (Q3). Il a été tué de l'extérieur et n'a rien pu écrire dans ses logs.
+- Cause la plus fréquente : l'**OOM killer** (Out Of Memory). Le conteneur a dépassé sa limite mémoire, ou la machine n'en avait plus.
+- Vérifiez `State.OOMKilled` avec `docker inspect`.
+    - `true` : augmentez la limite si elle était trop basse, ou corrigez une **fuite mémoire** si l'usage ne fait que monter.
+    - `false` : regardez les logs système (`dmesg`, `journalctl -k`), un `docker stop` qui a dépassé son délai, ou un orchestrateur qui supprime le conteneur.
 
 **Exemple :**
 
 ```bash
-$ kubectl get pods -o wide
-NAME          READY   STATUS             RESTARTS      AGE   NODE
-api-7d9f-x2k  0/1     CrashLoopBackOff   5 (40s ago)   4m    node-2
-
-$ kubectl describe pod api-7d9f-x2k | tail -15       # lire d'abord Events et Last State
-    Last State:  Terminated  Reason: OOMKilled  Exit Code: 137
-  Warning  BackOff  kubelet  Back-off restarting failed container
-
-$ kubectl logs api-7d9f-x2k --previous               # logs de l'instance qui a crashé
-$ kubectl get endpoints api                          # vide = problème de selector ou de readiness
-$ kubectl debug -it api-7d9f-x2k --image=busybox --target=app   # pas de shell dans l'image ?
-```
-
-### Observabilité
-
-#### Q8. Quels sont les trois piliers de l'observabilité, et qu'est-ce que chacun vous apprend réellement ? {#three-pillars-observability-each-one}
-Les **Logs** sont des événements discrets et horodatés — ce qui s'est passé précisément, avec du détail (un message
-d'erreur, les paramètres d'une requête donnée) — idéaux pour creuser une occurrence précise
-quand on sait déjà à peu près où regarder. Les **Metrics** sont des mesures numériques agrégées dans
-le temps (débit de requêtes, taux d'erreur, percentiles de latence, usage CPU/mémoire) — idéales pour voir les tendances,
-définir des seuils d'alerte et répondre à « le système est-il sain en ce moment » d'un coup d'œil, mais
-sans le détail d'un événement particulier. Les **Traces** suivent le chemin d'une requête à travers un
-système distribué, en montrant le timing de chaque hop/span — idéales pour répondre à « où, dans cette
-chaîne d'appels multi-services, le temps est-il passé, ou où cela a-t-il échoué » pour une requête précise. Les trois
-sont complémentaires, pas substituables : les metrics disent que quelque chose ne va pas et à peu près où ; les traces
-identifient quel hop précis ; les logs donnent le détail exact de ce qui s'y est passé.
-
-**Exemple :**
-
-```text
-métrique (agrégat) : « quelque chose va-t-il mal ? »
-http_requests_total{route="/pay",status="500"}  -> error rate 4% since 14:02
-
-trace (une requête) : « où est passé le temps ? »
-trace 4bf92f35  POST /pay 2.3s
- ├─ api-gateway           12ms
- ├─ payment-service      2.2s
- │   └─ SELECT orders     2.1s   <-- le span lent
-
-log (un événement) : « que s'est-il passé exactement ? »
-{"ts":"14:02:07","level":"error","trace_id":"4bf92f35","msg":"pool timeout after 2000ms"}
-```
-
-#### Q9. Que disent les latences p50, p95 et p99, et pourquoi la moyenne est-elle trompeuse ? {#p50-p95-p99-latency-average}
-**Réponse :** Un percentile répond à « sous quelle latence reste *cette fraction* des requêtes ? ». Le **p50** (médiane) est
-la requête typique ; le **p95** signifie qu'une requête sur 20 est plus lente ; le **p99**, une sur 100. La **moyenne**
-cache la forme de la distribution : la latence est presque jamais une cloche mais une distribution à longue queue, donc
-quelques requêtes à 5 secondes bougent à peine une moyenne de 120 ms tout en ruinant l'expérience d'utilisateurs réels. La
-latence de queue compte plus qu'il n'y paraît à cause du *fan-out et de la répétition* : une page qui appelle 10 services
-ayant chacun 1 % de queue lente est lente pour environ 10 % des chargements, et un utilisateur qui fait 50 requêtes dans une
-session tombera presque sûrement sur une requête p99. Les percentiles pilotent aussi les **SLO** (« 99 % des appels de
-réservation sous 500 ms sur 30 jours ») et les **budgets d'erreur** (voir [Full Stack Q38](fullstack-devops-k8s.md#slos-error-budgets-drive-release)). Règles
-pratiques : (1) mesurez des **histogrammes côté serveur** (Micrometer `publishPercentileHistogram`, Prometheus
-`histogram_quantile`) et ne moyennez jamais des percentiles entre instances : agrégez les buckets, puis calculez le
-quantile ; (2) regardez p50, p95 et p99 ensemble : p50 en hausse signifie que tout est plus lent (CPU, algorithme), p50 stable
-mais p99 en hausse signifie qu'un sous-ensemble est lent (pauses GC, contention de verrou, cache froid, un réplica
-défaillant, une requête lente sur quelques tenants) ; (3) méfiez-vous de l'**omission coordonnée** dans les tests de charge :
-si l'outil attend les réponses lentes avant d'envoyer la requête suivante, il sous-estime la queue ; utilisez un injecteur en
-modèle ouvert (voir [Testing Q18](testing.md#load-test-rest-api-gatling)).
-
-**Exemple :**
-
-```text
-1000 requêtes : 950 prennent 100 ms, 40 prennent 800 ms, 10 prennent 5 s
-moyenne = (950*0,1 + 40*0,8 + 10*5) / 1000 = 0,177 s   <- semble correct
-p50  = 100 ms     p95 = 800 ms     p99 = 5 s            <- la réalité
-```
-
-```promql
-# p95 sur 5 min, agrégé sur tous les pods :
-histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri="/appointments"}[5m])))
-```
-
-**Pourquoi c'est un piège :** annoncer « latence moyenne 177 ms » dans un tableau de bord ou en entretien cache la queue
-lente, et moyenner des p99 par pod n'a aucun sens mathématique. De plus, les percentiles des requêtes *réussies seulement*
-cachent les timeouts jamais terminés : suivez erreurs et latence ensemble.
-
-## 🟡 Pièges seniors
-
-### Conception d'API & sécurité
-
-#### Q10. Comment versionner une API REST sans casser les clients existants ? {#version-rest-api-breaking-existing}
-**Réponse :** La discipline de base consiste à distinguer les changements rétrocompatibles (ajout d'un nouveau
-champ optionnel, ajout d'un nouvel endpoint) — qui ne nécessitent pas d'incrément de version, puisque les anciens clients
-ignorent simplement les champs qu'ils ne connaissent pas — des breaking changes (suppression/renommage d'un champ,
-changement du type ou du sens d'un champ, changement de paramètres obligatoires), qui, eux, en nécessitent. Pour les breaking
-changes, stratégies courantes : versioning par chemin d'URL (`/v1/orders`, `/v2/orders` — simple, très
-visible, facile à router, mais peut conduire à dupliquer la logique d'implémentation entre versions) ;
-versioning par header (`Accept: application/vnd.api.v2+json` — garde des URLs stables, moins
-visible/découvrable) ; ou, de façon plus robuste, traiter le versioning comme un dernier recours et concevoir les changements pour
-qu'ils soient additifs et rétrocompatibles autant que possible (la même discipline que derrière la [Messaging Q28](messaging-rabbitmq-kafka.md#schema-evolution-matter-messages-tools) sur l'évolution de schéma), en réservant un vrai incrément de version aux breaking changes réellement
-inévitables, avec une fenêtre de dépréciation claire et une communication aux consommateurs avant que l'ancienne version ne soit
-retirée.
-
-**Exemple :**
-
-```text
-GET /v1/orders/123        # versioning par chemin d'URL — simple, visible, mais duplique la logique entre versions
-GET /orders/123
-Accept: application/vnd.api.v2+json   # versioning par header — URL stable, moins découvrable
-```
-
-**Pourquoi c'est un piège :** recourir à un incrément de version pour chaque changement, y compris additif, force
-chaque client à migrer explicitement pour quelque chose qui était rétrocompatible dès le départ
-— une réponse senior traite le versioning comme le dernier recours pour les changements réellement cassants, pas comme la
-réponse par défaut à toute modification de schéma.
-
-#### Q11. Que signifie l'idempotence pour une API REST, et pourquoi `POST` nécessite-t-il un traitement spécial ? {#idempotency-rest-api-post-need}
-**Réponse :** Une opération idempotente produit le même état final quel que soit le nombre de fois où elle est
-appliquée — `GET`, `PUT` et `DELETE` sont idempotents par définition/convention (appeler
-`DELETE /orders/123` cinq fois laisse le même état final que l'appeler une fois), mais `POST`
-(typiquement « créer une nouvelle ressource ») ne l'est pas — rejouer un `POST` à cause d'un timeout ou d'un accroc réseau
-peut créer des ressources en double, exactement le schéma du problème d'idempotence de messagerie ([Messaging Q13](messaging-rabbitmq-kafka.md#consumer-idempotent-even-messaging-system), [Messaging Q14](messaging-rabbitmq-kafka.md#common-idempotency-strategies-message-consumer)) mais au niveau HTTP. La solution a la même forme : accepter une clé d'idempotence explicite
-du client (un UUID généré une fois par opération logique, envoyé dans un header, et renvoyé
-à l'identique à chaque retry), et le serveur vérifie si cette clé a déjà été traitée avant de
-créer une nouvelle ressource — un client qui rejoue une requête en timeout avec la même clé reçoit le
-résultat d'origine sans danger au lieu d'un doublon.
-
-**Exemple :**
-
-```http
-POST /payments
-Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7
-{...}
-```
-
-Un timeout réseau pousse le client à rejouer avec la même clé — le serveur reconnaît que la clé
-a déjà été traitée et renvoie le résultat d'origine au lieu de créer un second paiement.
-
-**Pourquoi c'est un piège :** croire que la logique de retry seule (« on rejoue simplement à chaque timeout ») est un défaut sûr
-quelle que soit la méthode HTTP — rejouer un `POST` sans clé d'idempotence peut créer silencieusement
-des ressources en double précisément quand le client essaie d'être résilient.
-
-#### Q12. Quels sont les algorithmes courants de rate-limiting d'API, et quel est le compromis entre eux ? {#common-api-rate-limiting-algorithms}
-**Réponse :** Traité dans [System Design Q15](system-design.md#compare-rate-limiting-algorithms-one) (fenêtre fixe/glissante, token et leaky bucket, où stocker les compteurs) et [System Design Q43](system-design.md#design-rate-limiter-distributed-system) (limiteur distribué à l'échelle).
-Règle pratique : un token bucket pour un trafic d'API naturellement en rafales, et éviter une simple fenêtre fixe, qui laisse passer une rafale ×2 à la frontière de fenêtre.
-
-#### Q13. Pourquoi une requête navigateur échoue-t-elle avec une erreur CORS alors que l'API fonctionne dans curl, et comment les preflights et les cookies (`SameSite`) changent-ils la donne ? {#browser-request-fail-cors-error}
-**Réponse :** CORS est appliqué par le **navigateur**, pas par le serveur ni le réseau : `curl` et les appels serveur-à-serveur ne
-le voient jamais. Quand une page sur `https://app.example.com` appelle `https://api.example.com`, le navigateur ne laisse
-JavaScript lire la réponse que si l'API renvoie les headers `Access-Control-Allow-Origin` correspondants. Pour les
-requêtes « non simples » — une méthode autre que `GET`/`POST`/`HEAD`, un `Content-Type: application/json`, ou un header custom comme
-`Authorization` — le navigateur envoie d'abord une requête **preflight** `OPTIONS` avec `Access-Control-Request-Method/Headers`,
-et le serveur doit répondre `2xx` avec `Access-Control-Allow-Methods/Headers` (cacheable avec `Access-Control-Max-Age`) sinon la vraie
-requête n'est jamais envoyée. Les erreurs classiques : le preflight est bloqué par l'authentification (l'`OPTIONS` ne porte aucun
-credential, donc un security filter répond `401` et CORS « échoue »), une origine wildcard `*` combinée aux credentials
-(interdit — avec `Access-Control-Allow-Credentials: true` il faut renvoyer une origine explicite et ajouter
-`Vary: Origin`), un reverse proxy qui supprime ou duplique les headers CORS, et les réponses d'erreur (`500`, `502`
-venant d'une gateway) qui n'ont pas de headers CORS, si bien que le navigateur rapporte une « erreur CORS » et masque le vrai statut. Les cookies ajoutent une seconde couche : un cookie n'est envoyé
-sur les requêtes cross-site que s'il est `SameSite=None; Secure` (la valeur par défaut est `Lax`), que la requête définit
-`credentials: "include"`, et que le serveur autorise les credentials ; les restrictions sur les cookies tiers dans les navigateurs peuvent le bloquer malgré tout,
-donc préférez un déploiement same-site (api.example.com et app.example.com partagent le site `example.com`) ou un
-reverse proxy same-origin qui élimine CORS du problème.
-
-**Exemple :**
-
-```java
-// Spring Security : CORS doit être géré *avant* le filtre d'authentification, sinon le preflight reçoit un 401.
-@Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {
-    return http.cors(Customizer.withDefaults())
-               .authorizeHttpRequests(a -> a.anyRequest().authenticated())
-               .build();
-}
-@Bean CorsConfigurationSource cors() {
-    var c = new CorsConfiguration();
-    c.setAllowedOrigins(List.of("https://app.example.com"));   // origine explicite, pas "*"
-    c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
-    c.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-    c.setAllowCredentials(true);
-    c.setMaxAge(Duration.ofHours(1));
-    var s = new UrlBasedCorsConfigurationSource();
-    s.registerCorsConfiguration("/**", c);
-    return s;
-}
-```
-
-**Pourquoi c'est un piège :** les développeurs le « corrigent » avec `Access-Control-Allow-Origin: *` ou en désactivant les vérifications du navigateur,
-ce qui soit échoue dès que des credentials sont impliqués, soit affaiblit la sécurité (renvoyer n'importe quel `Origin`
-avec credentials permet à n'importe quel site d'appeler l'API en tant qu'utilisateur connecté). CORS n'est aussi *pas* un
-contrôle de sécurité contre les clients non-navigateurs ni contre le CSRF — il ne fait qu'assouplir la same-origin policy, donc l'authentification et
-les protections CSRF restent nécessaires.
-
-#### Q14. JWT dans `localStorage`, JWT dans un cookie `HttpOnly`, ou session côté serveur — quels compromis et quels pièges ? {#jwt-localstorage-jwt-httponly-cookie}
-**Réponse :** Une **session côté serveur** stocke l'état (utilisateur, rôles) sur le serveur et donne au navigateur un id opaque dans un
-cookie : la révocation est triviale (supprimer la session), le client ne détient jamais de claims, mais cela nécessite un
-stockage partagé (Redis) en cas de scale out. Un **JWT** est un token signé et autonome, vérifié sans lookup, ce qui
-est pratique entre services, mais en contrepartie il **ne peut pas être révoqué avant son expiration**, ses
-claims sont visibles de tous (signés, pas chiffrés), et des rôles périmés restent valides jusqu'à l'expiration. L'endroit où on le conserve
-compte le plus : dans `localStorage`, n'importe quel XSS peut le lire et l'exfiltrer ; dans un cookie `HttpOnly; Secure; SameSite`, JavaScript
-ne peut pas le lire, mais les cookies sont envoyés automatiquement, donc il faut une protection CSRF (`SameSite=Lax/Strict`, tokens CSRF). Erreurs
-courantes avec les JWT : accepter `alg: none` ou laisser le token choisir son propre algorithme (figer l'algorithme et la clé), ne pas
-valider `iss`/`aud`/`exp`, des access tokens à longue durée de vie, stocker des données sensibles dans les claims, et utiliser un secret HMAC partagé entre
-services. Le design sain habituel est un **access token de courte durée (5–15 min) plus un refresh token rotatif** conservé dans un
-cookie `HttpOnly`, avec détection de réutilisation du refresh token, plus une deny-list côté serveur uniquement pour le cas d'urgence. Pour une
-application first-party orientée navigateur, un simple cookie de session est souvent plus simple et plus sûr que des JWT ; les JWT méritent leur place pour les appels
-service-à-service et les API tierces (OAuth2/OIDC).
-
-**Exemple :**
-
-```http
-Set-Cookie: refresh=9f2c...; HttpOnly; Secure; SameSite=Strict; Path=/auth/refresh; Max-Age=1209600
-
-# Access token : courte durée, envoyé uniquement depuis la mémoire :
-Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6IjIwMjYtMDEifQ...
-# Le vérificateur doit figer : alg=RS256, iss=https://id.example.com, aud=orders-api, et contrôler exp/nbf avec un léger clock skew.
-```
-
-**Pourquoi c'est un piège :** le « JWT stateless » est vendu comme scalable et simple, mais les équipes découvrent qu'on ne peut pas déconnecter un token volé,
-que les changements de permissions sont en retard de la durée de vie du token, et que la commodité de `localStorage` transforme chaque XSS en
-prise de contrôle de compte. La bonne réponse nomme le modèle de menace (XSS vs CSRF vs vol) plutôt que de déclarer un mécanisme gagnant.
-
-Voir aussi : [Sécurité Q14](security.md#browser-app-store-tokens-bff) pour le pattern BFF et [Sécurité Q11](security.md#revoke-jwt-refresh-tokens-fit) pour la révocation.
-
-#### Q15. OpenAPI contract-first ou code-first, et comment garder le client React synchronisé avec l'API Spring ? {#contract-first-code-first-openapi}
-**Réponse :** Le **code-first** génère la spécification OpenAPI depuis les controllers (springdoc-openapi) : c'est
-rapide et la spec ne peut pas dériver du code, mais la conception de l'API est dictée par des annotations Java et
-revue tardivement. Le **contract-first** écrit d'abord la spec, la revoit avec les consommateurs, puis génère les
-interfaces serveur (openapi-generator) et les clients : c'est préférable pour les API publiques ou multi-équipes, au
-prix de plus d'outillage. Dans les deux cas, **générez le client et les types TypeScript** depuis la spec en CI
-(openapi-typescript, Orval, openapi-generator) au lieu d'écrire à la main les appels `fetch` et les interfaces : un
-champ renommé casse alors le build frontend, pas la production. Ajoutez un **contrôle de diff OpenAPI** dans le
-pipeline backend pour signaler les changements cassants, et utilisez des tests de contrat ([Tests Q19](testing.md#consumer-driven-contract-testing-worth))
-entre services déployés indépendamment.
-
-**Exemple :**
-
-```text
-CI backend :  ./gradlew generateOpenApiDocs  -> openapi.json (artefact)
-              openapi-diff main.json openapi.json --fail-on-incompatible
-CI frontend : npx openapi-typescript openapi.json -o src/api/schema.d.ts && tsc --noEmit
-```
-
-**Pourquoi c'est un piège :** des interfaces TypeScript écrites à la main compilent sans broncher contre une API qui a
-changé la semaine dernière ; la sûreté de typage est une illusion tant que les types ne sont pas générés depuis le vrai
-contrat.
-
-#### Q16. Comment gérer l'upload et le téléchargement de gros fichiers dans une application Spring + React ? {#handle-large-file-uploads-downloads}
-**Réponse :** Évitez autant que possible de faire passer les gros fichiers par les serveurs d'API. Le pattern qui passe
-à l'échelle est le **dépôt direct dans le stockage via des URLs présignées** : le client demande une URL d'upload à
-l'API (qui vérifie l'autorisation, la taille et le type, et enregistre un upload en attente), envoie directement vers
-S3 ou Blob Storage (upload multipart pour les gros fichiers, reprenable en cas d'échec), puis l'événement de stockage
-ou un appel de confirmation déclenche le traitement : antivirus, vérification du type par magic bytes, miniatures. Les
-téléchargements utilisent aussi des URLs signées de courte durée. Quand le fichier doit passer par Spring : utilisez le
-**streaming** (`MultipartFile.getInputStream()`, ou `StreamingResponseBody` pour les téléchargements), jamais
-`getBytes()` sur de gros fichiers ; réglez de façon cohérente `spring.servlet.multipart.max-file-size`, les limites de
-taille du proxy et de l'ingress, et les timeouts.
-
-**Exemple :**
-
-```text
-1. POST /api/uploads {name, size, type}          -> l'API vérifie quota/type, renvoie une URL PUT présignée (5 min)
-2. PUT https://bucket.s3.../tmp/uuid             -> le navigateur envoie directement, affiche la progression
-3. Événement S3 -> antivirus -> déplacé vers /files/uuid -> l'API marque l'upload READY
-```
-
-**Pourquoi c'est un piège :** lire les uploads en mémoire fonctionne en test avec de petits fichiers, puis quelques
-uploads simultanés de 500 Mo provoquent un `OutOfMemoryError` et font tomber le pod, avec toutes les autres requêtes
-qu'il traitait.
-
-### Docker
-
-#### Q17. Pourquoi l'ordre des instructions du Dockerfile compte-t-il à la fois pour l'efficacité du cache et pour la taille finale de l'image, et que résout un build multi-stage ? {#dockerfile-instruction-order-matter-both}
-**Réponse :** Selon les mécanismes de cache de la Q3, les instructions doivent être ordonnées de la moins fréquemment
-modifiée (installation des dépendances OS/système) à la plus fréquemment modifiée (copie du
-source de l'application), afin que les changements de code courants n'invalident que les derniers layers, pas tout le build.
-Les builds multi-stage résolvent un problème distinct : compiler/builder une application nécessite souvent des outils
-(un JDK, des caches de build, `node_modules` avec les devDependencies) dont l'application *en cours d'exécution*
-n'a absolument pas besoin — un Dockerfile multi-stage build dans un stage avec la toolchain complète, puis
-copie uniquement l'artefact de build final (un jar, un binaire compilé, les assets statiques buildés) dans un
-stage final neuf et minimal (`FROM eclipse-temurin:21-jre-alpine`, pas l'image JDK complète), de sorte que l'image
-livrée ne transporte pas en production le poids et la surface d'attaque de toute la toolchain de build.
-
-**Exemple :**
-
-```dockerfile
-# Single-stage : livre le JDK entier + le cache de build en production.
-FROM eclipse-temurin:21-jdk
-COPY . .
-RUN mvn package
-
-# Multi-stage : seul l'artefact final passe dans l'image runtime.
-FROM eclipse-temurin:21-jdk AS build
-COPY . .
-RUN mvn package
-
-FROM eclipse-temurin:21-jre-alpine
-COPY --from=build /app/target/app.jar .
-```
-
-**Pourquoi c'est un piège :** « le build passe, l'image tourne » est traité comme la ligne d'arrivée — mais un
-Dockerfile single-stage livre silencieusement toute la toolchain de build (et sa surface d'attaque) en
-production, un problème qui semble purement cosmétique (taille de l'image) jusqu'à ce qu'il devienne un vrai problème de sécurité ou de
-coût.
-
-#### Q18. Expliquez comment diagnostiquer un container Docker qui se termine avec le code 137. {#diagnosing-docker-container-exits-code}
-**Réponse :** Le code de sortie 137 vaut 128 + 9 (`SIGKILL`, signal 9) — le processus principal du container a été
-terminé de force par une cause externe, et non arrêté proprement par sa propre logique, et les logs sont
-souvent vides précisément parce qu'un `SIGKILL` ne laisse aucune chance au processus de flusher ou de logger quoi que ce soit
-en partant. La cause la plus courante est l'OOM killer : le container a dépassé sa limite mémoire (ou
-l'hôte subit une forte pression mémoire), et le kernel a tué le processus pour protéger le
-système. Diagnostic : lancez `docker inspect` sur le container arrêté et vérifiez le champ `OOMKilled`
-sous `State` — si `true`, c'est confirmé ; la résolution est d'augmenter la limite mémoire du container (s'il était
-simplement sous-dimensionné) ou de corriger une vraie fuite mémoire dans l'application si l'usage grimpe
-sans borne au lieu de se stabiliser. Si `OOMKilled` vaut `false`, consultez les logs kernel de l'hôte
-(`dmesg`, `journalctl -k`) pour des signes d'un kill externe — un `docker stop` qui dépasse son
-délai de grâce et escalade en `SIGKILL`, ou un orchestrateur (Kubernetes) qui évince le pod pour
-ses propres raisons de pression sur les ressources.
-
-**Exemple :**
-
-```bash
-$ docker inspect mycontainer --format '{{.State.OOMKilled}}'
+$ docker inspect api --format '{{.State.OOMKilled}}'
 true
 ```
 
-**Pourquoi c'est un piège :** traiter un log vide comme « aucune preuve, donc ça doit être quelque chose d'obscur » — un
-log vide après une sortie 137 est la signature *attendue* d'un `SIGKILL`, pas un mystère ; vérifier
-`OOMKilled` dans `docker inspect` d'abord est plus rapide que de fouiller des logs applicatifs qui
-n'allaient jamais rien contenir.
+**Pourquoi c'est un piège :** croire qu'un log vide signifie un bug mystérieux. Après `SIGKILL`, un log vide est exactement ce qu'on attend.
 
-#### Q19. Pourquoi une application peut-elle échouer uniquement dans un container Docker, mais fonctionner très bien exécutée directement sur l'hôte ? {#might-application-fail-only-inside}
-**Réponse :** Causes courantes : une référence codée en dur à `localhost` qui signifiait « cette même machine » sur
-l'hôte mais qui, dans un container, désigne le network namespace isolé du container lui-même plutôt
-qu'un autre service que le container doit joindre (ce qui nécessite plutôt un nom de service/alias réseau de container,
-ou `host.docker.internal` dans certaines configurations) ; une incohérence de permissions de fichiers, puisque
-l'utilisateur par défaut d'un container (parfois `root`, parfois un UID précis intégré à l'image) peut ne
-pas correspondre aux permissions de l'utilisateur hôte sur un volume monté ; une variable d'environnement ou un
-fichier de configuration manquant qui existait dans l'environnement de l'hôte mais n'a pas été explicitement transmis au
-container ; ou une image de base avec une version d'OS/de bibliothèques différente de l'hôte, révélant une
-dépendance implicitement satisfaite sur l'hôte mais absente de l'image du container (souvent bien plus
-minimale, par ex. basée sur Alpine).
+#### Q25. 🟡 Pourquoi une application marche-t-elle sur votre machine mais pas dans un conteneur ? {#might-application-fail-only-inside}
+**Réponse :** le code est le même, pas ce qui l'entoure :
+
+- **Réseau :** `localhost` désigne maintenant le conteneur lui-même.
+- **Fichiers :** l'utilisateur du conteneur n'a peut-être pas les mêmes droits sur un dossier monté.
+- **Configuration :** une variable d'environnement ou un fichier existe sur votre machine mais n'a jamais été donné au conteneur.
+- **Image :** une image minimale (comme Alpine) n'a pas une bibliothèque ou une police que votre machine avait.
 
 **Exemple :**
 
 ```yaml
 environment:
-  - DB_HOST=localhost   # signifiait "cette même machine" sur l'hôte ; dans le container cela
-                         # se résout vers le network namespace du container lui-même, pas la DB
+  DB_HOST: localhost   # faux : le conteneur cherche la base en lui-même
+  # DB_HOST: db        # juste : le nom du service
 ```
 
-**Pourquoi c'est un piège :** supposer que « le code est identique, donc l'environnement doit l'être aussi » —
-le network namespace, le filesystem et l'image de base d'un container sont des contextes d'exécution réellement différents,
-même en exécutant exactement le même code applicatif et le même binaire que sur l'hôte.
+**Pourquoi c'est un piège :** « même code, donc même environnement ». Un conteneur a son propre réseau, ses fichiers et ses bibliothèques système.
 
-### Workloads Kubernetes
+### 7. CI/CD {#topic-cicd}
 
-#### Q20. Quelle est la différence entre les probes liveness, readiness et startup de Kubernetes, et que se passe-t-il quand elles sont mal configurées ? {#kubernetes-liveness-readiness-startup-probes}
-**Réponse :** **Liveness** répond à « ce container est-il vivant, ou doit-il être redémarré » — son échec
-pousse Kubernetes à tuer et redémarrer le container. **Readiness** répond à « ce container peut-il
-actuellement servir du trafic » — son échec retire le pod des endpoints de load-balancing du Service
-sans le redémarrer, ce qui est la bonne réaction pour un pod vivant mais temporairement incapable
-de servir (chauffe d'un cache, attente d'une dépendance). **Startup** existe pour les applications
-à démarrage lent, en retardant le moment où liveness/readiness commencent à être vérifiées, afin qu'un démarrage
-légitimement lent ne soit pas pris pour un échec de liveness et tué avant d'avoir fini de booter. La
-mauvaise configuration courante : utiliser le même check (ou aucun check, laissant Kubernetes supposer
-« ready » immédiatement) pour liveness et readiness — une liveness probe trop agressive
-(timeout court, faible failure threshold) sur un pod sous charge temporaire peut déclencher des
-redémarrages inutiles d'un pod pourtant sain (une panne auto-infligée), tandis qu'une readiness
-probe absente ou triviale envoie du trafic à un pod avant qu'il soit réellement capable de le gérer, provoquant des erreurs
-à chaque rollout (S4).
+**L'image à retenir :** une chaîne de montage automobile. Chaque voiture passe les mêmes contrôles dans le même ordre ; une voiture défectueuse est arrêtée tôt, avant qu'on gaspille peinture et moteur.
+
+- **CI** (intégration continue) : chaque push est construit et testé automatiquement.
+- **Livraison continue** : le résultat est toujours prêt à partir ; une personne décide quand.
+- **Déploiement continu** : chaque changement qui passe part seul en production.
+
+#### Q26. 🟢 À quoi ressemble un premier pipeline de CI ? {#first-ci-pipeline}
+**Réponse :** un **pipeline** est une liste d'étapes automatiques gardée dans un fichier du dépôt.
+
+- Un **déclencheur** le lance (push, pull request).
+- Un **job** s'exécute sur un **runner** (une machine ou un conteneur propre).
+- Un job est une liste d'**étapes** : récupérer le code, installer les outils, construire, tester.
+- Si une étape échoue, le pipeline est rouge et la fusion doit être bloquée.
+
+La même idée, trois outils courants : **GitHub Actions** (`.github/workflows/*.yml`), **GitLab CI** (`.gitlab-ci.yml`), **Jenkins** (`Jenkinsfile`, un serveur que vous hébergez et entretenez vous-même).
 
 **Exemple :**
 
 ```yaml
-livenessProbe:
-  httpGet: { path: /healthz, port: 8080 }
-  initialDelaySeconds: 5
-  periodSeconds: 5
-readinessProbe:
-  httpGet: { path: /ready, port: 8080 } # vérifie les dépendances/le warm-up, pas seulement "le processus est up"
-  periodSeconds: 5
+# .github/workflows/ci.yml
+name: ci
+on: [push, pull_request]
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - run: ./mvnw -B verify
 ```
 
-**Pourquoi c'est un piège :** réutiliser le même check superficiel (« le processus répond ») pour liveness et
-readiness traite deux questions différentes — « ceci doit-il être redémarré » vs. « ceci doit-il recevoir du
-trafic » — comme une seule ; une liveness probe agressive construite comme un check de readiness peut redémarrer un
-pod sain mais occupé, transformant un pic de charge en panne auto-infligée.
+**Pourquoi c'est un piège :** un pipeline souvent rouge « sans raison » finit ignoré. Corrigez tout de suite les tests instables (**flaky**).
 
-#### Q21. Que se passe-t-il si un Pod Kubernetes n'a ni resource requests ni limits ? {#happens-kubernetes-pod-has-resource}
-**Réponse :** Sans **request** (la quantité que le scheduler réserve pour ce pod sur un node), le
-scheduler n'a aucune base réelle pour empiler les pods de façon sensée, et un pod sans requests est traité
-comme de plus basse priorité (classe QoS `BestEffort`) — le premier à être évincé sous pression mémoire du node,
-même s'il s'agit en réalité d'un workload important. Sans **limit** (le plafond strict appliqué à
-l'exécution), un pod peut consommer une mémoire/un CPU illimités sur son node — une fuite mémoire dans un pod non borné
-peut affamer tous les autres pods du node (« noisy neighbor », S11) au lieu d'être contenue à
-lui-même, et peut finir par déclencher l'OOM killer du node, qui ne tue pas forcément
-le pod fautif en particulier. Définir les deux délibérément (avec des limits confortablement au-dessus de l'usage attendu
-en régime établi, mais bornées) est ce qui donne à Kubernetes l'information dont il a besoin pour scheduler
-équitablement et contenir la défaillance d'un workload à lui-même.
+#### Q27. 🟢 Quelles étapes faut-il dans un bon pipeline, et que veut dire « fail fast » ? {#stages-solid-ci-cd-pipeline}
+**Réponse :** de la moins coûteuse à la plus coûteuse :
 
-**Exemple :**
+1. Lint / analyse statique (vérifie le code sans l'exécuter)
+2. Tests unitaires
+3. Build
+4. Tests d'intégration (avec une vraie base)
+5. Scan de sécurité et de dépendances
+6. Déploiement en staging, puis **smoke tests** (quelques vérifications que l'essentiel marche)
+7. Déploiement en production, souvent avec validation manuelle ou canary
 
-```yaml
-resources:
-  requests: { memory: "256Mi", cpu: "250m" }
-  limits: { memory: "512Mi", cpu: "500m" }
-# Omettez entièrement ce bloc et le pod est en QoS BestEffort — évincé en premier, et libre de
-# consommer des ressources illimitées sur son node en attendant.
-```
-
-**Pourquoi c'est un piège :** traiter les resource requests/limits comme un réglage optionnel plutôt que comme une
-entrée de scheduling obligatoire — « ça marche très bien sans en dev » est vrai jusqu'à ce que la vraie contention
-sur les nodes expose les deux modes de défaillance à la fois (éviction inéquitable, noisy-neighbor).
-
-#### Q22. Comment le Horizontal Pod Autoscaler (HPA) décide-t-il de scaler, et quelle est une mauvaise configuration courante ? {#horizontal-pod-autoscaler-hpa-decide}
-**Réponse :** Le HPA compare périodiquement une métrique cible (couramment l'utilisation CPU ou mémoire, ou
-une métrique custom comme la profondeur de file de requêtes) à une valeur cible configurée, et calcule un
-nombre de replicas souhaité à peu près proportionnel à l'écart entre l'usage courant et la cible. Une mauvaise
-configuration courante : le HPA scale sur l'utilisation CPU, mais le pod n'a pas de *request* CPU défini
-(Q20) — le pourcentage d'utilisation est calculé relativement à la request, donc sans request définie,
-le HPA n'a aucune base significative pour calculer et soit ne scale pas du tout, soit se comporte de
-façon imprévisible. Autre problème courant : scaler sur une métrique qui ne corrèle pas réellement avec le
-vrai goulot d'étranglement (scaler sur le CPU alors que le service est en fait I/O-bound et bloqué en attente d'un
-appel aval, si bien que le CPU ne franchit jamais le seuil même alors que le service est réellement
-submergé) — la solution est alors de scaler sur une métrique custom qui reflète réellement la charge (débit de requêtes,
-profondeur de file) plutôt que de prendre le CPU par défaut parce que c'est l'option intégrée.
-
-**Exemple :**
-
-```bash
-$ kubectl get hpa orders-hpa
-NAME         REFERENCE           TARGETS         MINPODS   MAXPODS   REPLICAS
-orders-hpa   Deployment/orders   <unknown>/70%   2         10        2
-```
-
-`<unknown>` comme valeur courante signifie que le HPA n'a pas de base de CPU request sur le pod pour calculer
-l'utilisation — il ne scalera jamais depuis cet état, quelle que soit la charge du service.
-
-**Pourquoi c'est un piège :** supposer que « le HPA est configuré, donc l'autoscaling fonctionne » — un HPA qui scale sur le
-CPU sans CPU request défini, ou qui scale sur le CPU pour un service réellement I/O-bound, peut silencieusement
-ne jamais se déclencher, et cet écart reste invisible jusqu'à ce qu'un vrai pic de trafic le révèle.
-
-#### Q23. Expliquez un rolling update Kubernetes et comment `maxSurge`/`maxUnavailable` interagissent avec le graceful shutdown. {#kubernetes-rolling-update-maxsurge-maxunavailable}
-**Réponse :** Un rolling update remplace les pods de l'ancienne version par des pods de la nouvelle version de façon incrémentale plutôt
-qu'en une seule fois : `maxSurge` contrôle combien de pods supplémentaires au-delà du nombre souhaité peuvent être créés
-temporairement pendant le rollout (plus haut = rollout plus rapide, plus de marge de ressources nécessaire), et
-`maxUnavailable` contrôle combien de pods peuvent être indisponibles en même temps pendant la transition (plus haut =
-rollout plus rapide, plus de réduction de capacité tolérée entre-temps). L'interaction avec le graceful
-shutdown ([Spring S16](spring-architecture.md#deployment-causes-burst-failed-requests)) compte au moment où un ancien pod est terminé : Kubernetes envoie
-`SIGTERM`, et le pod dispose de `terminationGracePeriodSeconds` pour terminer les requêtes en cours et s'arrêter
-avant qu'un `SIGKILL` brutal ne suive — mais le pod est aussi retiré des endpoints du Service dans
-le cadre de ce processus, et si ce retrait d'endpoint n'est pas correctement séquencé *avant* que les nouvelles
-connexions cessent d'y être routées (un hook `preStop` ajoutant un bref délai avant que l'app ne commence réellement
-à s'arrêter est la mitigation standard), il existe une fenêtre où le load balancer peut
-encore router du nouveau trafic vers un pod qui a déjà cessé de l'accepter, provoquant une rafale d'erreurs
-à chaque rollout.
-
-**Exemple :**
-
-```yaml
-lifecycle:
-  preStop:
-    exec: { command: ["sleep", "5"] } # laisse au Service le temps de désenregistrer d'abord ce pod
-terminationGracePeriodSeconds: 30
-```
-
-**Pourquoi c'est un piège :** supposer que `SIGTERM` seul suffit pour un rollout sans erreur — sans un bref
-délai `preStop`, le pod peut cesser d'accepter les connexions avant que le Service ait fini de le retirer
-de sa liste d'endpoints, provoquant une rafale d'erreurs à chaque déploiement.
-
-#### Q24. Pourquoi l'adresse IP d'un Pod Kubernetes n'est-elle pas une valeur stable sur laquelle s'appuyer, et que fournit un Service à la place ? {#isn-kubernetes-pod-ip-address}
-**Réponse :** Les pods sont éphémères par conception — un Deployment peut recréer un pod (lors d'un crash, d'un rolling
-update, d'une panne de node) à tout moment, et le nouveau pod reçoit une nouvelle adresse IP ; coder en dur ou mettre en cache
-une IP de pod où que ce soit finira forcément par casser. Un **Service** fournit une IP virtuelle stable
-et un nom DNS qui répartissent la charge entre les pods qui correspondent actuellement à son label selector,
-en se mettant à jour automatiquement au fil des arrivées et départs de pods — les clients ciblent le Service, jamais un pod directement.
-`ClusterIP` (le défaut) n'est joignable qu'au sein du cluster ; `NodePort` expose le service sur
-un port statique de chaque node, joignable depuis l'extérieur du cluster ; `LoadBalancer` provisionne un
-véritable load balancer externe (via le cloud provider) pointant vers le service, la façon standard
-d'exposer un service sur internet.
-
-**Exemple :**
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata: { name: orders-svc }
-spec:
-  selector: { app: orders }
-  ports: [{ port: 80, targetPort: 8080 }]
-# Les clients ciblent "orders-svc" — jamais l'IP d'un pod précis, qui change à chaque recréation.
-```
-
-**Pourquoi c'est un piège :** mettre en cache ou coder en dur une IP de pod où que ce soit « parce qu'elle était stable pendant mes
-tests » — les IPs de pod changent forcément au prochain reschedule, et le code qui suppose le
-contraire fonctionne jusqu'au premier rolling update ou à la première panne de node.
-
-#### Q25. Comment garder un service Kubernetes disponible pendant les node drains et les pannes de zone (PodDisruptionBudget, anti-affinity, topology spread) ? {#keep-kubernetes-service-available-during}
-**Réponse :** Trois types de pannes différents nécessitent trois outils différents. Les **disruptions volontaires** — un node drain pour
-une mise à jour, un scale-down du cluster autoscaler — évincent des pods délibérément ; un **PodDisruptionBudget** (`minAvailable` ou
-`maxUnavailable`) indique à l'eviction API de refuser une éviction qui ferait passer le service sous le budget, de sorte que
-le drain progresse node par node sans réduire la capacité. Un PDB ne fait *rien* contre les pannes involontaires (un node qui plante,
-des OOM kills). Pour survivre à la **perte d'un node ou d'une zone**, les replicas ne doivent pas tous atterrir dans le même domaine de défaillance : `podAntiAffinity`
-(hard `required...` ou soft `preferred...`) ou mieux, `topologySpreadConstraints` avec `topologyKey: topology.kubernetes.io/zone` et
-`maxSkew: 1` répartissent les pods uniformément et continuent à le faire pendant les rollouts. À combiner avec `replicas >= 3`, des readiness probes correctes, et
-un graceful shutdown (Q22). Pièges : un PDB avec `minAvailable: 100%` ou égal au nombre de replicas rend le node
-**impossible à drainer** et bloque les mises à jour (S21) ; un Deployment à un seul replica plus un PDB pose le même problème ; une anti-affinity hard avec
-plus de replicas que de nodes laisse des pods en `Pending` ; et les règles de spread ne s'appliquent qu'au moment du *scheduling*, donc elles ne rééquilibrent pas les pods existants
-quand des nodes vont et viennent (c'est le descheduler qui s'en charge).
-
-**Exemple :**
-
-```yaml
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata: { name: orders }
-spec:
-  maxUnavailable: 1              # jamais moins de replicas-1 pendant les drains
-  selector: { matchLabels: { app: orders } }
----
-# dans le pod spec du Deployment
-topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: topology.kubernetes.io/zone
-    whenUnsatisfiable: ScheduleAnyway     # DoNotSchedule si le spread est une exigence stricte
-    labelSelector: { matchLabels: { app: orders } }
-```
-
-**Pourquoi c'est un piège :** des équipes font tourner 3 replicas, se sentent en sécurité, et perdent le service parce que le scheduler a mis les trois sur un même node,
-ou « durcissent » avec un PDB trop strict qui bloquera plus tard toutes les mises à jour du cluster à 2 h du matin. La haute disponibilité est une propriété de la
-*politique de placement et de disruption*, pas du nombre de replicas.
-
-#### Q26. Quelle est la différence entre un ConfigMap et un Secret Kubernetes, et quelle est l'idée fausse courante sur la sécurité des Secrets ? {#kubernetes-configmap-secret-common-misunderstanding}
-**Réponse :** Les deux stockent de la configuration clé-valeur injectée dans les pods (en variables d'environnement ou en
-fichiers montés) ; la distinction voulue est qu'un ConfigMap contient de la configuration non sensible et
-un Secret des données sensibles (credentials, tokens, clés). L'idée fausse courante : les valeurs d'un
-Secret sont *encodées* en base64, pas chiffrées — quiconque a un accès en lecture à l'objet Secret
-via l'API Kubernetes (ou `kubectl get secret -o yaml`) peut trivialement le décoder en
-clair, donc un Secret seul n'offre aucune confidentialité face à quiconque dispose d'un accès RBAC suffisant au cluster,
-seulement une légère obfuscation contre l'exposition accidentelle. Une vraie protection exige
-d'activer le chiffrement au repos des Secrets dans etcd (pas le défaut dans toutes les configurations de cluster), de
-restreindre strictement l'accès RBAC aux Secrets, et, pour de meilleures garanties, d'intégrer un véritable
-gestionnaire de secrets (Vault, secret stores des cloud providers) plutôt que de s'appuyer sur l'objet Secret de base comme s'il
-était intrinsèquement chiffré.
-
-**Exemple :**
-
-```bash
-$ kubectl get secret db-creds -o jsonpath='{.data.password}' | base64 -d
-SuperSecretPassword123
-```
-
-**Pourquoi c'est un piège :** considérer que « c'est stocké comme un Secret » suffit comme protection —
-sans chiffrement au repos ni RBAC strict, un Secret est à un `kubectl get` du texte en clair pour
-quiconque a un accès en lecture au cluster.
-
-#### Q27. Quel problème Helm résout-il par rapport aux manifests Kubernetes bruts ? {#problem-helm-solve-raw-kubernetes}
-**Réponse :** Les manifests YAML bruts dupliquent du boilerplate entre environnements (dev/staging/prod ayant chacun
-besoin de fichiers Deployment/Service/ConfigMap quasi identiques ne différant que par une poignée de valeurs)
-et n'ont aucune notion intégrée de « release » — pas de moyen simple d'installer, mettre à jour ou rollback un
-ensemble de ressources liées comme une unité versionnée. Helm templatise les manifests
-(en paramétrant les différences dans un `values.yaml` par environnement) et suit chaque
-install/upgrade comme une release numérotée, supportant `helm rollback` vers une release précédente en une seule
-commande plutôt que de reconstituer manuellement l'état du manifest précédent. Le compromis
-est une complexité ajoutée (une couche de templating avec son propre outillage/courbe d'apprentissage) qui vaut la peine dès que
-la même application doit être déployée dans plusieurs environnements ou plusieurs fois avec
-des variations — pour un déploiement unique, simple et rarement modifié, les manifests bruts peuvent rester le choix
-le plus simple.
-
-**Exemple :**
-
-```bash
-$ helm upgrade orders ./chart -f values-prod.yaml
-$ helm rollback orders 4   # retour à la révision 4 de la release, une seule commande
-```
-
-**Pourquoi c'est un piège :** adopter Helm (ou toute couche de templating) pour un déploiement unique, simple et rarement modifié
-ajoute une vraie complexité sans bénéfice correspondant — sa valeur n'apparaît que lorsque le
-même chart est déployé dans plusieurs environnements ou plusieurs fois avec de réelles variations.
-
-#### Q28. De quelles étapes un bon pipeline CI/CD a-t-il besoin, et que signifie « fail fast » dans ce contexte ? {#stages-solid-ci-cd-pipeline}
-**Réponse :** Grosso modo, par ordre croissant de coût/temps : lint/analyse statique et tests unitaires rapides d'abord
-(les moins chers, ils attrapent les erreurs les plus courantes en quelques secondes), puis une étape de build/compilation, puis
-des tests d'intégration (plus lents, ils ont besoin de vraies dépendances comme une base de données), puis le scan de sécurité/dépendances,
-puis un déploiement en staging avec des smoke tests, puis le déploiement réel en production
-(souvent conditionné à un canary ou à une approbation manuelle pour les services critiques). « Fail fast »
-signifie ordonner les étapes pour que les checks les moins chers et les plus susceptibles de détecter quelque chose s'exécutent en premier — un échec de lint
-doit échouer en quelques secondes, pas après avoir attendu la fin d'une suite de tests d'intégration de 20 minutes —
-afin que les développeurs aient un feedback le plus vite possible et que des ressources coûteuses ne soient pas
-gaspillées à exécuter les étapes suivantes sur un changement qui allait déjà échouer à un check antérieur, moins cher.
+**Fail fast** (échouer vite) : lancer d'abord les contrôles rapides qui attrapent la plupart des erreurs, pour que le développeur le sache en quelques secondes et non après 20 minutes.
 
 **Exemple :**
 
 ```yaml
 stages: [lint, unit-test, build, integration-test, security-scan, deploy-staging, deploy-prod]
-# lint/unit-test s'exécutent en premier et finissent en quelques secondes ; integration-test et deploy sont en dernier et
-# les plus coûteux — un échec de lint ne devrait jamais attendre derrière une suite de tests de 20 minutes.
 ```
 
-**Pourquoi c'est un piège :** ordonner les étapes du pipeline selon leur date d'ajout historique plutôt que selon
-leur coût — une étape coûteuse de tests d'intégration exécutée avant un check de lint bon marché gaspille des minutes de CI
-et du temps de feedback développeur à chaque changement dont le lint échoue.
+**Pourquoi c'est un piège :** garder les étapes dans l'ordre où elles ont été ajoutées au fil des ans : une faute de frappe attend derrière 20 minutes de tests.
 
-#### Q29. GitLab CI, Nexus, Ansible : à quoi sert chacun dans la chaîne de livraison ? {#gitlab-ci-nexus-ansible-delivery-chain}
-**Réponse :** **GitLab CI** : pipeline décrit dans `.gitlab-ci.yml` avec `stages`, `jobs`, `rules`, `cache` (dépôt Maven local), `artifacts` (jar, rapports de tests), `services` (par exemple un Elasticsearch pour les tests d'intégration) et des runners Docker. **Nexus** : gestionnaire de dépôts d'artefacts, **proxy** de Maven Central (builds plus rapides, résistance aux pannes externes), dépôt **releases** (immuable) et **snapshots**, registre Docker privé ; le build publie avec `mvn deploy` et `distributionManagement` dans le `pom.xml`, identifiants dans `settings.xml`, jamais dans le dépôt Git. **Ansible** : configuration de serveurs **sans agent** (SSH), **idempotente** : un *playbook* décrit l'état voulu (paquets, fichiers, services) et on peut le relancer sans effet de bord ; inventaire (hôtes par groupe), rôles réutilisables, variables, `ansible-vault` pour les secrets. Cas typique : installer et configurer un cluster Elasticsearch sur des VM (réglages `sysctl`, `jvm.options`, `elasticsearch.yml`, redémarrage nœud par nœud en *rolling*). **Terraform vs Ansible** : Terraform **crée** l'infrastructure (VM, réseaux, buckets), Ansible **configure** ce qui tourne dessus ; ils se complètent.
+#### Q28. 🟢 Quels niveaux de tests tournent dans un pipeline ? {#test-levels-in-pipeline}
+**Réponse :**
+
+| Niveau | Vérifie | Vitesse | Combien |
+|---|---|---|---|
+| **Unitaire** | une classe ou fonction, dépendances simulées | millisecondes | beaucoup |
+| **Intégration** | votre code avec une vraie base ou un vrai broker | secondes | quelques-uns |
+| **Bout en bout** | un vrai parcours utilisateur dans un navigateur | lent, fragile | peu |
+
+Cette forme est la **pyramide des tests**. **Testcontainers** démarre un vrai PostgreSQL dans Docker le temps des tests.
+
+**Exemple :**
+
+```java
+@Container @ServiceConnection
+static PostgreSQLContainer<?> db = new PostgreSQLContainer<>("postgres:17");
+```
+
+**Pourquoi c'est un piège :** tester avec une base en mémoire (H2) et découvrir en production que PostgreSQL se comporte autrement. Courir après un pourcentage de couverture en est un autre : une ligne peut être exécutée sans être vérifiée.
+
+#### Q29. 🟡 Comment vérifier la sécurité des dépendances et des images ? {#dependency-image-scanning}
+**Réponse :** l'essentiel du code que vous livrez a été écrit par d'autres.
+
+- **Scan des dépendances :** trouve les bibliothèques avec une faille connue, listée comme **CVE** (identifiant public d'une vulnérabilité). Outils : Dependabot, Renovate (mises à jour), Trivy, OWASP Dependency-Check.
+- **Scan d'image :** la même chose pour les paquets système de l'image.
+- **Scan de secrets :** trouve les mots de passe et clés commités par erreur.
+- **SBOM** (Software Bill of Materials) : la liste de tout ce que contient votre logiciel, pour répondre vite à « sommes-nous touchés ? ».
+
+**Exemple :**
+
+```bash
+trivy fs --exit-code 1 --severity HIGH,CRITICAL .
+trivy image --exit-code 1 --severity HIGH,CRITICAL shop-api:1.4.2
+```
+
+**Pourquoi c'est un piège :** un scan qui ne fait qu'afficher des avertissements n'est jamais lu. Faites échouer le build sur les failles graves, avec une exception écrite et datée tant qu'il n'y a pas de correctif.
+
+#### Q30. 🟡 Comment les changements de base de données passent-ils dans le pipeline ? {#database-migrations-pipeline}
+**Réponse :**
+
+- Une **migration** est un script versionné qui modifie le schéma de la base. **Flyway** ou **Liquibase** exécute chacun une seule fois, dans l'ordre, et retient lesquels sont passés.
+- Les migrations vivent dans Git à côté du code. Ne modifiez jamais la base à la main.
+- Ne modifiez jamais une migration déjà exécutée ; écrivez-en une nouvelle.
+- Pendant un déploiement, ancienne et nouvelle application tournent en même temps, donc on procède par étapes : **étendre** (ajouter la colonne), **migrer** (copier les données, déployer le code qui l'utilise), **contracter** (supprimer l'ancienne colonne plus tard). Voir [Persistance Q64](persistence-sql-postgres.md#safely-add-null-column-50).
+
+**Exemple :**
+
+```sql
+-- V7__add_order_status.sql  (étendre : l'ancien code continue de marcher)
+ALTER TABLE orders ADD COLUMN status text;
+```
+
+**Pourquoi c'est un piège :** renommer ou supprimer une colonne en une seule livraison : l'ancienne version, encore en marche ou restaurée par un rollback, casse (S15).
+
+#### Q31. 🟢 GitLab CI, Nexus, Ansible : à quoi sert chacun ? {#gitlab-ci-nexus-ansible-delivery-chain}
+**Réponse :**
+
+- **GitLab CI** exécute le pipeline décrit dans `.gitlab-ci.yml` : `stages`, `jobs`, `rules` (quand exécuter), `cache` (réutiliser les téléchargements), `artifacts` (fichiers conservés, comme le jar et les rapports de tests), `services` (conteneurs d'appoint), sur des **runners**.
+- **Nexus** stocke les artefacts : un **proxy** de Maven Central (plus rapide, et fonctionne quand le site est indisponible), un dépôt **releases** (ne change jamais), un dépôt **snapshots**, un registre Docker privé. `mvn deploy` publie, grâce à `distributionManagement` dans le `pom.xml` ; les mots de passe restent dans `settings.xml`, jamais dans Git.
+- **Ansible** configure des serveurs en SSH, sans agent à installer. Un **playbook** décrit l'état voulu et est **idempotent** : le relancer ne change rien si tout est déjà en place. Il utilise un inventaire (quelles machines), des rôles (parties réutilisables) et `ansible-vault` pour les secrets.
+- **Terraform crée** les machines ; **Ansible configure** ce qui tourne dessus.
 
 **Exemple :**
 
 ```yaml
-stages: [build, test, package, deploy]
-
+stages: [test, package]
 variables:
   MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
-
 cache:
   key: { files: [pom.xml] }
   paths: [.m2/repository]
-
 test:
   stage: test
   image: maven:3.9-eclipse-temurin-21
@@ -798,313 +759,778 @@ test:
   script: mvn -B verify -Des.url=http://es:9200
   artifacts:
     reports: { junit: target/surefire-reports/*.xml }
-
 package:
   stage: package
   image: maven:3.9-eclipse-temurin-21
-  script: mvn -B deploy -DskipTests -s ci-settings.xml   # publie vers Nexus
+  script: mvn -B deploy -DskipTests -s ci-settings.xml   # les tests ont déjà tourné plus haut
   rules: [ { if: $CI_COMMIT_TAG } ]
 ```
 
-### Delivery & debugging
+**Pourquoi c'est un piège :** modifier un serveur à la main après qu'Ansible l'a configuré. La prochaine exécution, ou le prochain serveur, n'aura pas votre changement.
 
-#### Q30. Comparez les stratégies de déploiement blue-green, canary et rolling. {#compare-blue-green-canary-rolling}
-**Réponse :** Le **Rolling** (le défaut de Kubernetes, Q22) remplace incrémentalement les anciens pods par des nouveaux
-— simple, économe en ressources (pas besoin de faire tourner deux environnements complets simultanément), mais le rollback
-consiste à défaire la mise à jour de la même façon incrémentale, et une mauvaise version sert *une partie* du
-trafic pendant toute la durée du rollout avant d'être détectée. Le **Blue-green** fait tourner deux environnements complets et
-indépendants (blue = actuel, green = nouveau) et bascule tout le trafic d'un coup
-(typiquement au niveau du load balancer/DNS) une fois le nouvel environnement vérifié — le rollback est
-une simple bascule inverse du trafic, quasi instantanée, mais il exige de faire tourner le double de l'infrastructure
-simultanément pendant la transition, et tout composant stateful (un schéma de base de données, S15) doit
-encore être compatible avec les deux environnements pendant la bascule. Le **Canary** route un petit
-pourcentage du trafic réel vers la nouvelle version d'abord, observe les vraies metrics/erreurs de ce
-sous-ensemble, et augmente progressivement le pourcentage si tout va bien (ou rollback immédiatement le canary
-sinon) — le meilleur signal réel avant un rollout complet, au prix d'une plus grande complexité de déploiement
-et de l'exigence que les deux versions coexistent sans danger pendant la durée (le piège de compatibilité de schéma de la S12
-s'applique ici aussi).
+#### Q32. 🔴 Concevez un pipeline pour un service de paiement sans coupure et avec rollback rapide. {#design-ci-cd-pipeline-deployment}
+**Réponse :**
 
-**Exemple :**
-
-```text
-Rolling:    old -> [old,new] -> [new] over N steps        (exposition partielle pendant le rollout)
-Blue-green: [blue] -> [blue,green verified] -> [green]    (bascule instantanée, double infra)
-Canary:     [old 95%, new 5%] -> ... -> [new 100%]        (validation d'abord sur du trafic réel)
-```
-
-**Pourquoi c'est un piège :** choisir une stratégie parce que c'est « la moderne » (canary, blue-green)
-sans tenir compte de son coût réel — la double infrastructure et la charge de compatibilité de schéma du blue-green, ou
-l'exigence de coexistence sûre des deux versions du canary — peut être pire
-qu'un rolling update bien testé pour un système qui n'a pas réellement besoin de cette sécurité supplémentaire.
-
-#### Q31. Comment utiliser `git bisect` pour trouver quel commit a introduit une régression ? {#git-bisect-find-commit-introduced}
-**Réponse :** `git bisect start`, puis marquez un commit connu comme mauvais (`git bisect bad <hash>`, souvent simplement
-`HEAD` ou l'état cassé actuel) et un commit connu comme bon (`git bisect good <hash>`, un point
-antérieur à l'existence du bug) — git checkout le commit médian entre les deux, vous le testez et
-indiquez `git bisect good` ou `git bisect bad`, en répétant jusqu'à ce que git isole le commit exact
-qui a introduit la régression, en O(log n) étapes plutôt que de vérifier chaque commit
-individuellement. Si l'étape de « test » (ce commit présente-t-il le bug) peut être scriptée (un test
-en échec précis, une commande avec un code de sortie distinguable), `git bisect run <command>` automatise
-tout le processus de bout en bout sans cycles manuels de checkout/test/report. `git bisect reset`
-ramène le dépôt à son état d'origine une fois le commit coupable identifié.
-
-**Exemple :**
-
-```bash
-$ git bisect start
-$ git bisect bad HEAD
-$ git bisect good v2.3.0
-$ git bisect run ./run-failing-test.sh
-```
-
-**Pourquoi c'est un piège :** examiner à l'œil « lequel de ces 200 commits semble suspect » au lieu de
-bisecter gaspille exactement l'avantage en log n que bisect offre gratuitement — et sauter
-`git bisect run` au profit de cycles manuels de checkout/test transforme un processus scriptable en 8 étapes en un
-processus manuel lent et sujet aux erreurs.
-
-#### Q32. Merge ou rebase : quelle différence, et Git Flow ou trunk-based ? {#git-merge-vs-rebase-git-flow-trunk-based}
-**Réponse :** `merge` conserve l'historique réel avec un commit de fusion ; `rebase` réécrit les commits pour obtenir un historique linéaire (nouveaux hash). Règle : on rebase sa branche locale sur `main` pour la mettre à jour, **jamais** une branche que d'autres ont déjà récupérée ; en cas d'erreur, `git reflog` retrouve l'état d'avant. **Git Flow** utilise des branches longues (`develop`, `release`, `hotfix`), adaptées aux livraisons planifiées ; le **trunk-based** repose sur des branches courtes fusionnées souvent et sur des feature flags, adapté au déploiement continu.
-
-**Exemple :**
-
-```text
-git merge feature                      git rebase main (sur feature), puis git merge --ff-only feature
-*   M  Merge branch 'feature'          * C'  feature : commit 2   (nouveaux hash : commits réécrits)
-|\                                     * B'  feature : commit 1
-| * C  feature : commit 2              * D   main : commit
-| * B  feature : commit 1              * A
-* | D  main : commit
-|/
-* A
-```
-
-### Observabilité
-
-#### Q33. Mettez en pratique les trois piliers de l'observabilité — à quoi ressemble concrètement le « bon » pour chacun ? {#put-three-pillars-observability-practice}
-**Réponse :** **Structured logging** : émettre les logs sous forme de données structurées (JSON, pas du texte libre) avec
-des champs cohérents (un ID de requête/trace, le nom du service, la sévérité) afin qu'ils soient consultables et
-corrélables entre services, et pas seulement lisibles par un humain un à un. **Metrics** : la méthode RED
-pour les services pilotés par requêtes (Rate, Errors, Duration — par endpoint) et la méthode USE pour
-les ressources (Utilization, Saturation, Errors — par CPU/mémoire/disque/file) donnent une checklist structurée et
-reproductible de ce qu'il faut instrumenter, plutôt qu'une collection ad hoc de metrics qui
-semblaient intéressantes sur le moment. **Distributed tracing** : propager un trace ID à travers
-chaque hop (headers HTTP, métadonnées de message pour les hops asynchrones — voir [Messaging](messaging-rabbitmq-kafka.md)) en utilisant un
-standard (OpenTelemetry) afin que le chemin complet et le timing d'une requête à travers les services soient
-reconstituables, et pas seulement la vue isolée de chaque service.
-
-**Exemple :**
-
-```json
-{"ts":"2024-03-11T10:00:00Z","level":"error","service":"orders","traceId":"a1b2c3","msg":"payment failed"}
-```
-
-**Pourquoi c'est un piège :** traiter « on a des logs » comme équivalent à « on a de l'observabilité » —
-des logs non structurés et intraçables, sans trace ID partagé entre services, vous laissent toujours corréler à la main
-des timestamps à travers une douzaine de services pendant un incident, exactement le mode de défaillance de
-diagnostic lent que le structured logging plus le tracing existent pour éliminer.
-
-#### Q34. La latence de l'API bondit juste après un déploiement. Que vérifiez-vous, et dans quel ordre ? {#api-latency-jumps-right-after}
-**Réponse :** Traitez-le comme un incident : **stabiliser d'abord, diagnostiquer ensuite.** (1) **Confirmer et délimiter** :
-est-ce réel et corrélé au déploiement (superposez les marqueurs de déploiement sur les courbes p50/p95/p99 et de taux
-d'erreur), quels endpoints, quels pods/régions/tenants, depuis quand ? (2) **Réduire le rayon d'impact** : si la corrélation
-est claire et l'impact utilisateur réel, faites un rollback ou arrêtez le canary tout de suite (voir
-[Full Stack Q30](fullstack-devops-k8s.md#compare-blue-green-canary-rolling)) ; l'enquête se poursuit sur la version revenue en arrière et sur la version
-défaillante gardée en préproduction. (3) **Comparer ce qui a changé** : le diff de code, mais aussi les montées de version
-de dépendances/JVM/image de base, la configuration et les feature flags, une migration de base (nouvelle colonne sans index,
-plan de requête modifié, verrou tenu pendant la migration, voir [Persistence Q40](persistence-sql-postgres.md#safe-process-schema-migration-production)) et
-l'infrastructure (nombre de réplicas, limites CPU/mémoire). (4) **Suivre la requête avec les trois piliers** : les métriques
-disent *où* (métriques RED par endpoint, USE par ressource : CPU, tas, pause GC, file du pool de threads, attente du pool de
-connexions, latence BD) ; les traces montrent *quel span* a grossi (un appel SQL lent, un nouveau N+1, un nouvel appel aval,
-une tempête de retries) ; les logs donnent le *pourquoi* sur un échantillon de requêtes lentes via l'identifiant de trace.
-(5) **Chercher les suspects habituels après un déploiement** : JVM froide (échauffement JIT, caches vides, pools de
-connexions pas encore remplis : sonde de readiness trop précoce), un nouveau N+1 ou un index manquant, un pool de connexions
-plus petit ou épuisé, du throttling CPU dû à une limite plus basse (`container_cpu_cfs_throttled_seconds_total`), d'autres
-options GC/tas, un timeout ou une politique de retry modifiés qui multiplient la charge, un aval désormais appelé de façon
-synchrone, un verrou ou `synchronized` dans le chemin critique, le coût de sérialisation ou de verbosité des logs. (6)
-**Reproduire et corriger** avec un profil (async-profiler, JFR) ou un test de charge sur le build suspect, puis ajouter le
-contrôle de non-régression (budget de performance en CI, alerte, étape d'analyse canary). Terminez par un post-mortem sans
-recherche de coupable.
-
-**Exemple :**
-
-```text
-12:03 déploiement v2.14 -> 12:05 p95 /appointments 180 ms -> 2,4 s, p50 inchangé, erreurs stables
-Trace d'une requête lente : 2,1 s dans le span "SELECT ... FROM appointment WHERE patient_id = ?"  (seq scan)
-Diff : la migration V42 a renommé l'index ; la requête de l'ORM filtre sur une nouvelle colonne sans index
-Action : rollback (12:11, p95 revenu à 190 ms) -> ajout de l'index CONCURRENTLY -> redéploiement en canary 5 % -> promotion
-```
-
-**Pourquoi c'est un piège :** l'instinct est de « trouver le bug » pendant que les utilisateurs souffrent ; revenir en arrière
-d'abord est plus rapide et plus sûr. Et un p50 inchangé avec un p95 en hausse désigne un sous-ensemble (un chemin de requête
-lent, un mauvais pod), pas un ralentissement global : la première question est donc *quelles* requêtes.
-
-## 🔴 Expert / Ouvert
-
-### Delivery
-
-#### Q35. Concevez un pipeline CI/CD et une stratégie de déploiement pour un service de paiement critique qui exige zéro downtime et un rollback rapide. {#design-ci-cd-pipeline-deployment}
-Pipeline : analyse statique rapide et tests unitaires d'abord (fail fast, Q27), puis tests d'intégration
-contre une vraie base de données (containerisée, éphémère) et les mocks aval critiques, puis un
-scan de sécurité/dépendances (les services de paiement sont une cible naturelle pour les attaques de supply chain, ce qui rend le scan de
-vulnérabilités des dépendances non négociable), puis build d'un artefact versionné et immuable (une
-image de container taguée, jamais `latest`) qui est le *même* artefact promu à travers chaque
-environnement plutôt que reconstruit par environnement (éliminant « buildé différemment en prod » comme
-classe de défaillance). Stratégie de déploiement : canary (Q28) spécifiquement pour un service critique de paiement,
-en routant d'abord un petit pourcentage du trafic réel et en surveillant le taux d'erreur/la latence par rapport à des seuils de rollback
-stricts et automatisés (pas seulement le jugement humain) avant d'augmenter progressivement le trafic
-— combiné à la discipline de migration additive de la [Persistence Q47](persistence-sql-postgres.md#safely-add-null-column-50) pour que le schéma de base de données soit
-compatible avec l'ancienne et la nouvelle version pendant toute la fenêtre du canary. Le rollback doit être une
-commande unique, rapide et testée (rediriger le trafic vers la version précédente, c'est pourquoi les
-pods de la version précédente ne sont souvent pas détruits immédiatement après un rollout, précisément pour rendre le
-rollback quasi instantané) plutôt qu'un retour en arrière manuel et sujet aux erreurs. L'observabilité (Q30) avec un
-alerting strict sur le chemin critique de paiement est ce qui rend fiable, au départ, le seuil de rollback automatisé
-du canary — toute cette conception ne vaut que ce que vaut le signal à partir duquel elle prend ses décisions de
-rollback.
+1. **Fail fast :** lint et tests unitaires (Q27).
+2. **Tests d'intégration** avec une vraie base temporaire et des simulateurs pour les fournisseurs externes.
+3. **Scans obligatoires :** les services de paiement sont des cibles.
+4. **Construire une seule image immuable**, taguée avec le hash du commit, jamais `latest`, et promouvoir cette même image partout.
+5. **Canary** (Q50) : envoyer un peu de trafic réel vers la nouvelle version, comparer taux d'erreur et latence ; **abandon automatique** au-delà de seuils stricts.
+6. **Base de données :** migrations additives seulement, pour que l'ancienne et la nouvelle version marchent ([Persistance Q64](persistence-sql-postgres.md#safely-add-null-column-50)).
+7. **Rollback** en une commande testée ; garder l'ancienne version en marche un moment pour qu'il soit instantané.
+8. **Alertes** sur le chemin de paiement ([Observabilité Q8](observability.md#put-three-pillars-observability-practice)) : le rollback automatique ne vaut que le signal qu'il lit.
 
 **Exemple :**
 
 ```yaml
-# .github/workflows/deploy.yml (simplifié)
 jobs:
   build:
     steps:
-      - run: ./gradlew test                        # fail fast : unitaires puis intégration (Testcontainers)
+      - run: ./mvnw -B verify
       - run: trivy fs --exit-code 1 --severity HIGH,CRITICAL .
-      - run: |                                     # tag immuable (SHA du commit), jamais latest
+      - run: |
           docker build -t reg.io/pay:${{ github.sha }} .
           docker push reg.io/pay:${{ github.sha }}
   deploy-prod:
     needs: build
     steps:
-      # canary 5 % -> 25 % -> 100 %, abandon auto sur l'analyse du taux d'erreur
+      # canary 5% -> 25% -> 100%, abandon si le taux d'erreur est mauvais (Argo Rollouts)
       - run: kubectl argo rollouts set image pay pay=reg.io/pay:${{ github.sha }}
-# Rollback : kubectl argo rollouts undo pay (ancien ReplicaSet encore actif)
+# Rollback : kubectl argo rollouts undo pay
 ```
 
-#### Q36. Comment concevriez-vous la promotion d'environnement (dev → staging → production) pour que ce que vous avez testé soit exactement ce que vous livrez ? {#design-environment-promotion-dev-staging}
-Le principe est **build once, promote the same artifact** : le pipeline CI construit une image de container immuable par commit,
-la tague avec le SHA du commit (jamais `latest`), la pousse et la signe ; chaque environnement
-déploie ensuite *ce digest* et ne diffère que par la **configuration** injectée au moment du déploiement (fichiers de values, ConfigMaps, secrets issus d'un
-gestionnaire de secrets) — jamais par une reconstruction pour chaque environnement, ce qui signifierait que la production exécute un binaire que personne n'a testé. La promotion est un
-changement dans Git, pas un clic : avec une approche GitOps (Argo CD/Flux) chaque environnement a un répertoire ou une branche avec le digest d'image
-souhaité et les values, et « promouvoir » est une pull request relue (ou automatisée une fois les gates franchies) qui incrémente la version dans l'
-environnement suivant, ce qui donne une piste d'audit et un rollback en une ligne (revert). Les gates entre environnements doivent être automatisées
-et pertinentes : le staging exécute les tests d'intégration/contract et les smoke tests ainsi que la migration de DB sur un jeu de données à l'image de la production ; la production
-déploie progressivement (canary avec analyse automatique du taux d'erreur et de la latence, Q28) et s'arrête ou fait un rollback en cas de régression du SLO.
-Gardez les environnements aussi similaires que possible en pratique (mêmes manifests, même chart Helm, values différentes), utilisez des environnements de preview
-éphémères par pull request pour le feedback, et traitez les migrations de base de données comme une étape séparée et rétrocompatible
-(expand → migrate → contract, S15) pour que l'application et le schéma puissent faire un rollback indépendamment. Compromis : un
-staging identique coûte cher, donc décidez ce qui nécessite vraiment la parité (versions, topologie, volume de données) et acceptez le reste ; les branches
-divergentes de longue durée par environnement créent de la dérive, donc préférez le trunk-based development avec des feature flags pour séparer le *deploy* de la *release*.
+**Pourquoi c'est un piège :** un rollback jamais répété échoue généralement le jour où on en a besoin (R8).
+
+#### Q33. 🔴 Comment garantir que ce que vous avez testé est exactement ce que vous livrez ? {#design-environment-promotion-dev-staging}
+**Réponse :** **construire une fois, promouvoir le même artefact.**
+
+- Une image par commit, identifiée par son **digest**, signée.
+- dev, staging et production ne diffèrent que par la **configuration** fournie au déploiement. Jamais de reconstruction par environnement : la production exécuterait un programme que personne n'a testé.
+- **Une promotion est un changement dans Git** (**GitOps**, avec Argo CD ou Flux) : une pull request relue place le nouveau digest dans l'environnement suivant. Vous avez un historique, et le rollback est un `git revert`.
+- Des **portes** entre environnements : tests, migration sur des données réalistes, smoke tests, puis canary.
+- Gardez les environnements semblables (même chart, valeurs différentes). Utilisez des **environnements de prévisualisation** temporaires par pull request.
+- Préférez le trunk-based avec des **feature flags** à une branche longue par environnement, qui dérive.
+- Compromis : une copie parfaite de la production coûte cher ; décidez ce qui doit correspondre (versions, topologie, volume de données).
 
 **Exemple :**
 
 ```text
-CI (une fois par commit) : build de l'image -> reg.io/pay@sha256:ab12... (signature + push)
-
-gitops-repo/
-  envs/dev/values.yaml      image.digest: sha256:ab12...   replicas: 1
-  envs/staging/values.yaml  image.digest: sha256:ab12...   replicas: 2   <- PR #412 « promote ab12 » après les gates dev
-  envs/prod/values.yaml     image.digest: sha256:77fe...   replicas: 6   <- PR après smoke tests staging + approbation
-
-Même chart, même digest ; seules les values diffèrent. Rollback = git revert de la PR prod.
+CI (une fois) : build -> reg.io/pay@sha256:ab12...
+gitops-repo/envs/dev/values.yaml      image.digest: sha256:ab12...
+gitops-repo/envs/staging/values.yaml  image.digest: sha256:ab12...   <- PR « promouvoir ab12 »
+gitops-repo/envs/prod/values.yaml     image.digest: sha256:77fe...   <- PR suivante, après validation
 ```
 
-### Fiabilité & observabilité
+**Pourquoi c'est un piège :** reconstruire « le même code » pour la production peut tirer des dépendances ou des images de base plus récentes.
 
-#### Q37. Concevez de zéro la stack d'observabilité d'une nouvelle plateforme de microservices. {#design-observability-stack-new-microservices}
-Standardisez l'instrumentation *avant* que les services ne se multiplient — adoptez OpenTelemetry comme standard
-commun à tous les services pour les traces et les metrics dès le premier jour (rétrofiter un tracing cohérent
-sur un parc déjà fragmenté et important coûte bien plus cher que de partir cohérent), avec
-chaque service propageant le contexte de trace à travers les frontières synchrones (headers HTTP) et asynchrones
-(métadonnées de message, [Messaging](messaging-rabbitmq-kafka.md)). Un structured logging (Q30) expédié vers un
-agrégateur central (plutôt que des logs de chaque service vivant uniquement sur son propre host/pod, inaccessibles une fois
-ce pod disparu) avec un schéma cohérent incluant le trace ID, de sorte qu'une trace précise puisse être
-recoupée directement avec ses lignes de log correspondantes dans chaque service traversé. Des metrics
-suivant RED/USE (Q30) collectées centralement (Prometheus ou équivalent) avec des dashboards construits autour de
-véritables service-level objectives (SLOs) plutôt qu'un mur brut de toutes les metrics disponibles, et
-un alerting lié à ces SLOs (basé sur les symptômes : « le budget d'erreurs/de latence est en train de brûler »,
-détecté à partir de l'impact côté utilisateur) plutôt que des alertes purement basées sur les causes (une metric
-interne précise franchissant un seuil qui peut ou non avoir un impact utilisateur réel) — l'alerting
-basé sur les symptômes passe bien mieux à l'échelle quand le nombre de services croît, puisqu'il n'exige pas d'anticiper
-et d'alerter individuellement sur chaque mode de défaillance interne possible. La décision précoce au plus fort levier
-est le standard de tracing et la discipline de propagation, puisque tous les autres piliers
-gagnent énormément en valeur dès que les traces permettent de recouper logs et metrics avec le chemin réel
-d'une requête précise.
+### 8. Kubernetes {#topic-kubernetes}
+
+**L'image à retenir :** le responsable d'une flotte de conteneurs. Vous ne dites pas « démarre ce conteneur sur cette machine ». Vous dites « je veux 3 copies de l'API de la boutique, en permanence », et Kubernetes fait en sorte que ça reste vrai.
+
+#### Q34. 🟢 Qu'est-ce que Kubernetes, et quelles sont ses parties principales ? {#kubernetes-architecture-basics}
+**Réponse :**
+
+- **Kubernetes** (K8s) fait tourner des conteneurs sur un groupe de machines, le **cluster**.
+- Vous décrivez l'**état voulu** en YAML ; des **contrôleurs** le comparent à la réalité et corrigent l'écart.
+- **Plan de contrôle** (le cerveau) : l'**API server** (toute commande passe par lui), **etcd** (la base du cluster), le **scheduler** (choisit une machine), le **controller manager** (exécute les boucles de contrôle).
+- **Nœuds** (les travailleurs) : **kubelet** (démarre les conteneurs et rend compte), un **runtime de conteneurs**, **kube-proxy** ou équivalent (règles réseau).
+- `kubectl` est le client en ligne de commande.
+
+**Exemple :**
+
+```bash
+kubectl apply -f deployment.yaml   # « voici ce que je veux »
+kubectl get nodes
+kubectl get pods -o wide           # ce qui tourne vraiment, et où
+```
+
+**Pourquoi c'est un piège :** adopter Kubernetes pour une petite application. Une plateforme managée ou Docker Compose sur une machine peut suffire.
+
+#### Q35. 🟢 Qu'est-ce qu'un Pod, et pourquoi ne pas lancer directement des conteneurs ? {#kubernetes-pod-doesn-kubernetes-just}
+**Réponse :**
+
+- Un **Pod** est la plus petite chose que Kubernetes exécute : un ou plusieurs conteneurs placés ensemble sur le même nœud.
+- Ils partagent une adresse IP (ils se parlent par `localhost`) et peuvent partager du stockage.
+- En général, un seul conteneur applicatif. Un **sidecar** est un assistant à côté de lui (envoi des logs, proxy).
+- Kubernetes planifie, surveille et multiplie le Pod comme **une seule unité**.
 
 **Exemple :**
 
 ```yaml
-# OpenTelemetry Collector : un seul pipeline, chaque service parle OTLP
-receivers:
-  otlp: { protocols: { grpc: {}, http: {} } }
-exporters:
-  otlp/tempo: { endpoint: tempo:4317 }                      # traces
-  prometheusremotewrite: { endpoint: http://mimir/api/v1/push }   # metrics
-  loki: { endpoint: http://loki:3100/loki/api/v1/push }     # logs (avec trace_id)
-service:
-  pipelines:
-    traces:  { receivers: [otlp], exporters: [otlp/tempo] }
-    metrics: { receivers: [otlp], exporters: [prometheusremotewrite] }
-    logs:    { receivers: [otlp], exporters: [loki] }
+apiVersion: v1
+kind: Pod
+metadata: { name: web }
+spec:
+  containers:
+    - name: app
+      image: shop-api:1.4.2
+      ports: [{ containerPort: 8080 }]
+      volumeMounts: [{ name: logs, mountPath: /var/log/app }]
+    - name: log-shipper
+      image: fluent/fluent-bit:3.1
+      volumeMounts: [{ name: logs, mountPath: /var/log/app }]
+  volumes:
+    - name: logs
+      emptyDir: {}      # naît et meurt avec le Pod
 ```
 
-#### Q38. Comment les SLOs et les error budgets peuvent-ils piloter les décisions de release, et que faire quand le budget est épuisé ? {#slos-error-budgets-drive-release}
-Un **SLI** est un indicateur mesuré de la qualité visible par l'utilisateur (la fraction de requêtes qui réussissent et se terminent en moins de 300 ms), un
-**SLO** est la cible associée sur une fenêtre (99,9 % sur 30 jours), et l'**error budget** est la défaillance autorisée restante
-(0,1 % ≈ 43 minutes d'indisponibilité totale par mois). Le budget transforme le débat « livrer plus vite » vs « être plus fiable » en une règle partagée et fondée sur les données :
-tant qu'il reste du budget, les équipes peuvent prendre des risques — déployer souvent, mener des expériences, faire des migrations ; quand il brûle trop vite, les releases de
-fonctionnalités ralentissent et l'effort d'ingénierie se déplace vers le travail de fiabilité jusqu'à sa récupération. Pour le rendre opérationnel : définir les SLIs du point de vue de l'utilisateur (pas du CPU),
-alerter sur le **burn rate** avec plusieurs fenêtres (un burn rapide déclenche une page immédiate, un burn lent ouvre un ticket) plutôt que sur des seuils bruts
-qui oscillent (S22), et laisser le pipeline de déploiement consulter le budget — la progressive delivery arrête un canary qui consomme trop vite du budget
-(Q28). Convenez au préalable de la **politique** en cas d'épuisement (geler les releases non critiques, prioriser les action items du postmortem) et faites-la signer par la direction produit
-et ingénierie, sinon elle reste sans mordant. Pièges : un SLO à 99,99 % dont personne n'a besoin (chaque neuf supplémentaire coûte de façon disproportionnée
-plus cher), des SLOs sur des composants internes que aucun utilisateur ne remarque, des budgets jamais appliqués, et une mesure côté serveur qui ignore ce que
-vit le client. Une bonne réponse note aussi qu'un service *trop* fiable (un budget jamais entamé) est un signal pour livrer plus vite ou assouplir le SLO.
+**Pourquoi c'est un piège :** créer des Pods nus. Si le nœud meurt, rien ne les recrée ; utilisez un Deployment.
+
+#### Q36. 🟢 Que sont un Deployment et un ReplicaSet ? {#kubernetes-deployment-replicaset}
+**Réponse :**
+
+- Un **ReplicaSet** maintient un nombre donné de Pods identiques : l'un meurt, un autre est créé.
+- Un **Deployment** gère des ReplicaSets. Changer l'image crée un nouveau ReplicaSet et déplace les Pods progressivement ; l'ancien est gardé pour le **rollback**.
+- On écrit des Deployments ; on n'écrit presque jamais de ReplicaSets.
+- Des **labels** (petites étiquettes) et des **selectors** (un filtre sur les étiquettes) relient ces objets.
+
+**Exemple :**
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orders }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: orders } }
+  template:
+    metadata: { labels: { app: orders } }
+    spec:
+      containers:
+        - name: app
+          image: registry.example.com/orders:1.4.2
+          ports: [{ containerPort: 8080 }]
+```
+
+```bash
+kubectl rollout status deploy/orders
+kubectl rollout undo deploy/orders      # retour à la version précédente
+```
+
+**Pourquoi c'est un piège :** `kubectl edit` en production. Le prochain déploiement depuis Git écrase votre changement.
+
+#### Q37. 🟢 Pourquoi l'IP d'un Pod n'est-elle pas stable, et qu'apporte un Service ? {#isn-kubernetes-pod-ip-address}
+**Réponse :**
+
+- Les Pods apparaissent et disparaissent (plantage, mise à jour, panne de nœud), et chaque nouveau a une nouvelle IP.
+- Un **Service** donne un nom et une IP virtuelle stables, et répartit les requêtes entre les Pods correspondant à son selector.
+- Types :
+    - `ClusterIP` (par défaut) : joignable à l'intérieur du cluster seulement.
+    - `NodePort` : ouvre un port fixe sur chaque nœud.
+    - `LoadBalancer` : demande au cloud un load balancer externe.
+
+**Exemple :**
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata: { name: orders-svc }
+spec:
+  selector: { app: orders }
+  ports: [{ port: 80, targetPort: 8080 }]
+# les autres applications appellent http://orders-svc, jamais une IP de Pod
+```
+
+**Pourquoi c'est un piège :** garder une IP de Pod dans la configuration « parce que ça marchait à mon test ». Ça casse au prochain redémarrage.
+
+#### Q38. 🟢 Qu'est-ce qu'un Ingress ? {#kubernetes-ingress}
+**Réponse :**
+
+- Un **Ingress** est un ensemble de règles de routage HTTP de l'extérieur vers les Services : par nom d'hôte et chemin, avec HTTPS.
+- Il lui faut un **contrôleur d'Ingress** (nginx, Traefik, celui du cloud) pour appliquer les règles. Sans lui, rien ne se passe.
+- C'est le reverse proxy de Q9, configuré en YAML. La **Gateway API** est son successeur plus récent.
+
+**Exemple :**
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: shop }
+spec:
+  tls: [{ hosts: [shop.example.com], secretName: shop-tls }]
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: orders-svc, port: { number: 80 } } } }
+          - { path: /,    pathType: Prefix, backend: { service: { name: web-svc,    port: { number: 80 } } } }
+```
+
+**Pourquoi c'est un piège :** un Service `LoadBalancer` par application coûte un load balancer cloud chacun ; un seul Ingress peut en servir beaucoup.
+
+#### Q39. 🟢 Quelle est la différence entre un ConfigMap et un Secret ? {#kubernetes-configmap-secret-common-misunderstanding}
+**Réponse :**
+
+- Les deux fournissent de la configuration aux Pods, en variables d'environnement ou en fichiers.
+- **ConfigMap :** les réglages ordinaires. **Secret :** mots de passe, jetons, clés.
+- Un Secret est seulement **encodé en base64** (une autre façon d'écrire le même texte), **pas chiffré**. Qui peut le lire peut le décoder.
+- Protégez-le : activez le **chiffrement au repos** dans etcd, limitez qui peut lire les Secrets (**RBAC**), et pour des garanties plus fortes utilisez un gestionnaire de secrets (Q54).
+
+**Exemple :**
+
+```bash
+$ kubectl get secret db-creds -o jsonpath='{.data.password}' | base64 -d
+SuperSecretPassword123
+```
+
+**Pourquoi c'est un piège :** « c'est un Secret, donc c'est sûr », puis commiter son YAML dans Git.
+
+#### Q40. 🟡 Que sont les probes liveness, readiness et startup ? {#kubernetes-liveness-readiness-startup-probes}
+**Réponse :** une **probe** est une vérification de santé régulière.
+
+| Probe | Question | En cas d'échec |
+|---|---|---|
+| **Liveness** | Est-il bloqué pour de bon ? | conteneur redémarré |
+| **Readiness** | Peut-il servir des requêtes maintenant ? | retiré du Service, pas redémarré |
+| **Startup** | A-t-il fini de démarrer ? | les autres probes attendent ; redémarré s'il n'y arrive jamais |
+
+- La liveness doit être simple et ne doit **pas** dépendre de la base : redémarrer l'application ne répare pas la base.
+- Sans readiness, le trafic arrive avant que l'application soit prête (S4).
+- Spring Boot fournit `/actuator/health/liveness` et `/actuator/health/readiness`.
+
+**Exemple :**
+
+```yaml
+startupProbe:
+  httpGet: { path: /actuator/health/liveness, port: 8080 }
+  periodSeconds: 5
+  failureThreshold: 30          # jusqu'à 150 s pour démarrer
+livenessProbe:
+  httpGet: { path: /actuator/health/liveness, port: 8080 }
+  periodSeconds: 10
+readinessProbe:
+  httpGet: { path: /actuator/health/readiness, port: 8080 }
+  periodSeconds: 5
+```
+
+**Pourquoi c'est un piège :** une liveness agressive redémarre une application saine mais occupée et transforme un pic de charge en panne.
+
+#### Q41. 🟡 Que se passe-t-il si un Pod n'a ni requests ni limits de ressources ? {#happens-kubernetes-pod-has-resource}
+**Réponse :**
+
+- Une **request** est ce que le scheduler réserve pour le Pod. Une **limit** est le maximum qu'il peut utiliser.
+- Le CPU se compte en cœurs (`250m` = un quart de cœur) ; la mémoire en octets (`Mi`).
+- **Sans request :** le scheduler place les Pods à l'aveugle ; sans request ni limit, le Pod est `BestEffort`, le premier **évincé** (supprimé) quand un nœud manque de mémoire.
+- **Sans limit :** une fuite peut consommer tout le nœud et gêner les autres (**voisin bruyant**, S11).
+- Au-delà de la limite mémoire, le conteneur est tué (137). Au-delà de la limite CPU, il est seulement ralenti (**throttling**, S17).
+
+**Exemple :**
+
+```yaml
+resources:
+  requests: { memory: "512Mi", cpu: "250m" }
+  limits:   { memory: "512Mi" }
+```
+
+**Pourquoi c'est un piège :** « ça marche sans en développement ». Les deux problèmes n'apparaissent que quand le nœud est chargé.
+
+#### Q42. 🟡 Comment l'Horizontal Pod Autoscaler décide-t-il de mettre à l'échelle ? {#horizontal-pod-autoscaler-hpa-decide}
+**Réponse :**
+
+- Le **HPA** ajoute ou retire des Pods pour garder une mesure proche d'une cible.
+- En gros : `nouveaux replicas = actuels × (mesure / cible)`.
+- L'usage CPU est mesuré **en pourcentage de la request** : sans request CPU, il ne peut rien calculer.
+- Si l'application passe son temps à **attendre** (une base, un autre service), le CPU reste bas pendant qu'elle se noie. Mettez à l'échelle sur une meilleure mesure : requêtes par seconde, longueur de file.
+
+**Exemple :**
+
+```bash
+kubectl autoscale deploy/orders --cpu-percent=70 --min=2 --max=10
+kubectl get hpa
+# NAME    REFERENCE           TARGETS         MINPODS  MAXPODS  REPLICAS
+# orders  Deployment/orders   <unknown>/70%   2        10       2        <- pas de request : ne montera jamais
+```
+
+**Pourquoi c'est un piège :** « le HPA est configuré, donc ça passe à l'échelle ». Prouvez-le avec un test de charge.
+
+#### Q43. 🟡 Comment fonctionne un rolling update, et comment éviter les erreurs pendant ? {#kubernetes-rolling-update-maxsurge-maxunavailable}
+**Réponse :**
+
+- Un **rolling update** remplace les anciens Pods par les nouveaux petit à petit.
+- `maxSurge` : combien de Pods en plus peuvent exister pendant la mise à jour. `maxUnavailable` : combien peuvent manquer.
+- Pour arrêter un Pod, Kubernetes le retire du Service **et** envoie `SIGTERM` à peu près en même temps. Des requêtes peuvent encore arriver un instant.
+- Donc : attendre quelques secondes dans un hook `preStop`, terminer les requêtes en cours (`server.shutdown=graceful`), le tout dans `terminationGracePeriodSeconds`, après quoi vient `SIGKILL`. Voir [Spring S16](spring-architecture.md#deployment-causes-burst-failed-requests).
+
+**Exemple :**
+
+```yaml
+strategy:
+  rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+template:
+  spec:
+    terminationGracePeriodSeconds: 30
+    containers:
+      - name: app
+        lifecycle:
+          preStop:
+            exec: { command: ["sleep", "5"] }
+```
+
+**Pourquoi c'est un piège :** croire que gérer `SIGTERM` suffit à obtenir zéro erreur.
+
+#### Q44. 🟡 Que sont les StatefulSets, DaemonSets, Jobs et CronJobs ? {#kubernetes-statefulset-daemonset-job-cronjob}
+**Réponse :**
+
+| Type | Pour quoi | Exemple |
+|---|---|---|
+| **Deployment** | des copies interchangeables | une API |
+| **StatefulSet** | des copies avec un nom fixe et leur propre disque | un cluster de base de données, Kafka |
+| **DaemonSet** | un Pod sur chaque nœud | collecteur de logs ou de métriques |
+| **Job** | une tâche exécutée une fois jusqu'au succès | un import de données |
+| **CronJob** | un Job planifié | un rapport nocturne |
+
+**Exemple :**
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: report }
+spec:
+  schedule: "0 2 * * *"            # chaque jour à 02:00
+  concurrencyPolicy: Forbid        # pas d'exécutions qui se chevauchent
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers: [{ name: report, image: shop-report:1.0 }]
+```
+
+**Pourquoi c'est un piège :** héberger sa base de production dans Kubernetes sans savoir la sauvegarder et la restaurer. Une base managée est souvent le meilleur choix.
+
+#### Q45. 🟡 Comment fonctionne le stockage dans Kubernetes ? {#kubernetes-storage-volumes}
+**Réponse :**
+
+- Les fichiers d'un Pod disparaissent avec lui.
+- Un **PersistentVolume** (PV) est un vrai disque. Un **PersistentVolumeClaim** (PVC) est une demande de disque : « 10 Gi, lecture et écriture ».
+- Une **StorageClass** crée le disque automatiquement quand une demande apparaît.
+- Un disque bloc cloud appartient en général à **une zone** et n'est monté que par un nœud à la fois.
+
+**Exemple :**
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: uploads }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 10Gi } }
+```
+
+```yaml
+# dans la spec du Pod
+volumes:
+  - name: data
+    persistentVolumeClaim: { claimName: uploads }
+```
+
+**Pourquoi c'est un piège :** supprimer un claim peut supprimer le disque et ses données, selon la **reclaim policy** de la classe. Et un disque n'est pas une sauvegarde.
+
+#### Q46. 🟡 Que sont les namespaces, le RBAC et les NetworkPolicies ? {#kubernetes-namespaces-rbac-networkpolicy}
+**Réponse :**
+
+- Un **namespace** est un dossier dans le cluster, pour une équipe ou un environnement. Il sépare les noms et les droits, **pas** le réseau.
+- **RBAC** (contrôle d'accès par rôles) : un **Role** liste les actions permises ; un **RoleBinding** le donne à un utilisateur ou à un **ServiceAccount** (l'identité d'un Pod). Donnez le minimum de droits nécessaire.
+- Par défaut, **chaque Pod peut parler à tous les Pods**. Une **NetworkPolicy** restreint cela, si le plugin réseau du cluster la prend en charge.
+
+**Exemple :**
+
+```yaml
+# seuls les Pods orders peuvent joindre la base
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: db-from-orders }
+spec:
+  podSelector: { matchLabels: { app: db } }
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: orders } } }]
+      ports: [{ port: 5432 }]
+```
+
+```bash
+kubectl auth can-i delete pods -n prod --as=system:serviceaccount:prod:orders
+```
+
+**Pourquoi c'est un piège :** accorder `cluster-admin` pour faire disparaître une erreur.
+
+#### Q47. 🟡 Comment garder un service disponible pendant les drains de nœuds et les pannes de zone ? {#keep-kubernetes-service-available-during}
+**Réponse :** trois replicas sur le même nœud ne font pas de la haute disponibilité.
+
+- **Interruptions planifiées** (le **drain** d'un nœud, vidé avant maintenance) : un **PodDisruptionBudget** (PDB) refuse une éviction qui laisserait trop peu de Pods. Il ne fait rien contre les plantages.
+- **Perte d'un nœud ou d'une zone :** répartissez les copies avec des **topology spread constraints** ou de l'**anti-affinity** (« pas sur le même nœud »).
+- Aussi : 3 replicas ou plus, des readiness probes, un arrêt progressif (Q43).
+- Pièges : un PDB qui exige tous les replicas bloque toute mise à niveau (S21) ; une anti-affinity stricte avec plus de replicas que de nœuds laisse des Pods `Pending` ; les règles de répartition ne s'appliquent qu'au placement (le **descheduler** rééquilibre).
+
+**Exemple :**
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: orders }
+spec:
+  maxUnavailable: 1
+  selector: { matchLabels: { app: orders } }
+---
+# dans la spec de Pod du Deployment
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway   # DoNotSchedule si c'est obligatoire
+    labelSelector: { matchLabels: { app: orders } }
+```
+
+**Pourquoi c'est un piège :** la disponibilité vient de **l'endroit** où sont les Pods et de la façon dont on peut les interrompre, pas seulement de leur nombre.
+
+#### Q48. 🟢 Quel problème Helm résout-il ? {#problem-helm-solve-raw-kubernetes}
+**Réponse :**
+
+- Le YAML brut est copié pour dev, staging et production avec de petites différences, et rien ne le regroupe en une version.
+- **Helm** est un gestionnaire de paquets : un **chart** est un ensemble de modèles, un `values.yaml` par environnement les remplit, et chaque installation est une **release** numérotée qu'on peut annuler.
+- **Kustomize** (intégré à `kubectl`) est une alternative plus simple : une base plus des correctifs.
+- Pour une application simple, du YAML brut suffit.
+
+**Exemple :**
+
+```bash
+helm upgrade --install orders ./chart -f values-prod.yaml
+helm history orders
+helm rollback orders 4
+```
+
+**Pourquoi c'est un piège :** ajouter des modèles là où rien ne varie.
+
+#### Q49. 🟡 Un Pod ne fonctionne pas : quelles commandes lancez-vous, et dans quel ordre ? {#pod-isn-working-first-kubectl}
+**Réponse :** d'abord **dans quel état** il est, puis **pourquoi**.
+
+1. `get pods -o wide` : statut, redémarrages, nœud.
+
+| Statut | Signification |
+|---|---|
+| `Pending` | ne peut pas être placé |
+| `ImagePullBackOff` | problème d'image ou d'accès au registre |
+| `CrashLoopBackOff` | démarre puis meurt, en boucle |
+| `Running` mais `0/1` prêt | la readiness probe échoue |
+
+2. `describe pod` : lire les **Events** en bas (placement, probes, image) et **Last State** (code de sortie, `OOMKilled`).
+3. `logs`, avec `--previous` pour l'instance plantée et `-c` pour choisir un conteneur.
+4. `exec` pour tester de l'intérieur ; `debug` si l'image n'a pas de shell.
+5. Problème de trafic : `get endpoints <service>`. Vide = mauvais selector ou Pods pas prêts.
+6. Ensuite `get events`, `top`, `rollout status`.
+
+**Exemple :**
+
+```bash
+$ kubectl get pods -o wide
+NAME          READY   STATUS             RESTARTS      AGE
+api-7d9f-x2k  0/1     CrashLoopBackOff   5 (40s ago)   4m
+$ kubectl describe pod api-7d9f-x2k | tail -15
+    Last State:  Terminated  Reason: OOMKilled  Exit Code: 137
+$ kubectl logs api-7d9f-x2k --previous
+$ kubectl get endpoints api
+$ kubectl debug -it api-7d9f-x2k --image=busybox --target=app
+```
+
+**Pourquoi c'est un piège :** modifier des choses avant d'avoir lu les Events et les logs précédents.
+
+### 9. Livrer sans risque {#topic-releases}
+
+**L'image à retenir :** changer une recette dans un restaurant plein. On peut passer table par table, remplacer toute la cuisine d'un coup, ou faire goûter quelques clients d'abord.
+
+#### Q50. 🟡 Comparez les déploiements rolling, blue-green et canary. {#compare-blue-green-canary-rolling}
+**Réponse :**
+
+| Stratégie | Comment | Avantage | Coût |
+|---|---|---|---|
+| **Rolling** | remplacer les Pods petit à petit (défaut de Kubernetes) | simple, peu cher | une mauvaise version sert des utilisateurs ; rollback progressif |
+| **Blue-green** | deux environnements complets, bascule de tout le trafic d'un coup | bascule et rollback instantanés | double infrastructure pendant le changement |
+| **Canary** | une petite part du trafic réel d'abord, puis plus | meilleure vérification en conditions réelles | plus d'outillage |
+
+Dans les trois cas, le schéma de base doit fonctionner avec les deux versions (S15).
 
 **Exemple :**
 
 ```text
-SLO: 99.9% des requêtes réussissent en < 300 ms sur 30 jours
-Error budget = 0,1 % de 30 j = 43,2 min (ou 1 requête sur 1 000)
-
-Burn rate = taux d'erreur réel / taux d'erreur autorisé
-taux d'erreur 1,44 % => burn 14,4x => 2 % du budget consommé par heure => page
-taux d'erreur 0,1 %  => burn 1x    => le budget dure exactement 30 jours => ticket au plus
-Budget épuisé -> gel des releases non critiques jusqu'à récupération
+Rolling    : ancien -> [ancien, nouveau] -> nouveau
+Blue-green : [blue] -> [blue + green testé] -> [green]
+Canary     : ancien 95 % / nouveau 5 % -> 75/25 -> nouveau 100 %
 ```
 
-#### Q39. Racontez-moi comment réduire le p95 d'un endpoint de 9 secondes à 250 ms : comment trouvez-vous le goulot, le corrigez-vous et le prouvez-vous ? {#reducing-endpoint-p95-latency-9}
-**Réponse :** C'est l'histoire classique de « le gain de performance » ; structurez-la en **mesurer → faire une hypothèse →
-changer une seule chose → remesurer**, jamais « je l'ai optimisé ». (1) **Définir la cible et la référence** : p95 de 9 s sous
-charge réaliste, SLO 300 ms ; reproduisez-le avec un test de charge sur un jeu de données proche de la production (sinon vous
-optimisez la mauvaise chose). (2) **Trouver le goulot, sans deviner** : le tracing montre que la requête passe 8,4 s à un seul
-endroit ; un flame graph (JFR / async-profiler) et le journal des requêtes lentes / `pg_stat_statements` /
-`EXPLAIN (ANALYZE, BUFFERS)` désignent le coupable (voir [Persistence Q24](persistence-sql-postgres.md#read-analyze-output-diagnose-slow) et
-[Java Q59](java-core-jvm.md#profile-slow-cpu-hungry-java)). Constats typiques, par fréquence : un **N+1** (1 + 800 requêtes, voir
-[Persistence Q29](persistence-sql-postgres.md#n-1-query-problem-name)), un **index manquant ou inutilisable** (seq scan sur des millions de lignes),
-du chargement et du filtrage **en mémoire** au lieu de SQL, un **énorme payload non paginé**, des **appels aval en série** qui
-pourraient être parallèles ou en cache, une **attente de verrou/pool** (famine du pool de connexions) ou le **coût de
-sérialisation**. (3) **Corriger d'abord la plus grosse tranche** (loi d'Amdahl : retirer 8,4 des 9 s vaut mieux que polir les
-0,6 restantes) : par ex. remplacer le N+1 par un `JOIN FETCH`/chargement par lots (9 s → 1,2 s), ajouter un index composite
-correspondant au filtre et au tri (1,2 s → 300 ms), ne projeter que les colonnes utiles avec un DTO et paginer (300 → 180 ms),
-mettre en cache les données de référence stables (Caffeine, TTL 60 s) et appeler en parallèle deux services indépendants
-(vers ~120 ms). (4) **Valider** : rejouez le même profil de charge (Gatling, voir [Testing Q18](testing.md#load-test-rest-api-gatling)) et
-comparez p50/p95/p99, débit, taux d'erreur, CPU de la BD et usage des connexions avant et après, avec les mêmes données et le
-même matériel ; vérifiez la justesse avec les tests existants, et assurez-vous d'avoir supprimé le goulot et non seulement
-déplacé. (5) **Énoncer les compromis** : l'index coûte du débit d'écriture et du stockage, le cache ajoute de la péremption et
-de l'invalidation, la requête dénormalisée/projection couple l'API à un modèle de lecture. (6) **Verrouiller le gain** :
-tableaux de bord avec alertes sur le p95, test de performance en CI contre un budget, commentaire de PR avec les chiffres
-avant/après.
+**Pourquoi c'est un piège :** choisir la stratégie à la mode sans en payer le coût. Un rolling update bien testé suffit souvent.
+
+#### Q51. 🟡 Que sont les feature flags, et comment revenir en arrière ? {#feature-flags-rollback}
+**Réponse :**
+
+- **Déployer** = le code est en production. **Publier** = les utilisateurs voient la fonctionnalité. Un **feature flag** (un interrupteur lu à l'exécution) sépare les deux.
+- On peut activer une fonctionnalité pour certains utilisateurs, et la couper en quelques secondes sans déployer.
+- **Rollback** = revenir à la version précédente : redéployer l'image précédente, ou `git revert` en GitOps.
+- Le code revient facilement en arrière ; **les données, non**. Quand c'est impossible, on **avance** (roll forward) avec un correctif.
+- Supprimez les vieux flags : chacun double les cas à tester.
 
 **Exemple :**
 
 ```java
-// Avant : 1 requête pour les rendez-vous + 1 par rendez-vous pour le médecin et le patient (N+1) -> ~800 requêtes
+if (flags.isEnabled("new-checkout", user)) {
+    return newCheckout.pay(order);
+}
+return oldCheckout.pay(order);
+```
+
+```bash
+kubectl rollout undo deploy/orders
+```
+
+**Pourquoi c'est un piège :** un flag laissé des années que personne n'ose retirer.
+
+#### Q52. 🟡 Que sont le GitOps et les métriques DORA ? {#gitops-dora-metrics}
+**Réponse :**
+
+- **GitOps :** Git contient l'état voulu des environnements. Un outil dans le cluster (Argo CD, Flux) l'applique et corrige les changements manuels. On déploie en fusionnant.
+- Les **métriques DORA** mesurent la qualité de livraison d'une équipe :
+    1. **Fréquence de déploiement.**
+    2. **Délai de mise en production** d'un changement, depuis le commit.
+    3. **Taux d'échec des changements :** part des déploiements qui causent un problème.
+    4. **Temps de rétablissement du service.**
+- Les deux premières mesurent la vitesse, les deux dernières la stabilité. Les bonnes équipes améliorent les deux, surtout par de **petits changements**.
+
+**Exemple :**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: orders, namespace: argocd }
+spec:
+  project: default
+  source: { repoURL: https://git.example.com/shop/gitops.git, path: envs/prod, targetRevision: main }
+  destination: { server: https://kubernetes.default.svc, namespace: prod }
+  syncPolicy: { automated: { prune: true, selfHeal: true } }
+```
+
+**Pourquoi c'est un piège :** faire des métriques des objectifs individuels. Les gens se mettent alors à tricher sur les chiffres.
+
+### 10. Configuration et secrets {#topic-config}
+
+**L'image à retenir :** le même appareil utilisé dans plusieurs pays : la machine est identique, seul l'adaptateur de prise change. La clé du coffre n'est pas scotchée sur la machine.
+
+#### Q53. 🟢 Comment configurer la même application pour plusieurs environnements ? {#configuration-per-environment}
+**Réponse :**
+
+- L'**image ne change jamais** ; seuls changent les réglages donnés au démarrage : adresse de la base, niveau de log, feature flags.
+- Utilisez des **variables d'environnement** ou des fichiers montés. C'est l'une des règles des **twelve-factor apps** (une liste connue de bonnes pratiques pour les applications cloud).
+- Spring Boot lit `application.yml`, puis laisse les variables d'environnement l'emporter : `SPRING_DATASOURCE_URL` définit `spring.datasource.url`.
+- Un build React est statique : les valeurs sont figées **au moment du build**. Pour les varier par environnement, utilisez la même URL relative (`/api`) ou chargez un petit fichier de config au démarrage.
+- Arrêtez-vous au démarrage, avec un message clair, s'il manque un réglage obligatoire.
+
+**Exemple :**
+
+```yaml
+# application.yml
+spring:
+  datasource:
+    url: ${DB_URL}                      # obligatoire
+    password: ${DB_PASSWORD}
+logging.level.root: ${LOG_LEVEL:INFO}   # INFO par défaut
+```
+
+**Pourquoi c'est un piège :** des `if (env.equals("prod"))` disséminés dans le code : la production exécute alors des chemins que personne n'a testés.
+
+#### Q54. 🔴 Comment gérer les secrets : Secrets Kubernetes, Vault ou external secrets operator ? {#application-secrets-managed-kubernetes-kubernetes}
+**Réponse :** les risques : secrets commités dans Git, lisibles par trop de monde, jamais changés, et aucune trace de qui les a lus.
+
+- Les Secrets Kubernetes bruts ne sont que du base64 (Q39) : il faut le chiffrement au repos, un RBAC strict, et ils doivent bien venir de quelque part.
+- Gardez la source de vérité dans un **gestionnaire de secrets** (AWS Secrets Manager, Azure Key Vault, Google Secret Manager, HashiCorp Vault).
+- L'**External Secrets Operator** ou le pilote CSI Secrets Store les copie dans le cluster avec l'identité propre de l'application : aucun mot de passe écrit dans le YAML.
+- **Sealed Secrets** ou **SOPS** gardent des secrets *chiffrés* dans Git si vous n'avez pas de gestionnaire.
+- **Vault** sait créer des **identifiants à durée courte** à la demande et tient des journaux d'audit détaillés, mais il faut l'exploiter.
+- Règles : une identité par application avec le minimum de droits ; préférez les fichiers aux variables d'environnement (les variables apparaissent dans les dumps de crash et `docker inspect`) ; faites recharger à l'application un secret modifié ; faites une rotation régulière, et immédiate après une fuite ; scannez les dépôts (S9).
+
+**Exemple :**
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: db-credentials }
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { name: aws-sm, kind: ClusterSecretStore }
+  target: { name: db-credentials }
+  data:
+    - secretKey: password
+      remoteRef: { key: prod/payments/db, property: password }
+```
+
+**Pourquoi c'est un piège :** supprimer du code un secret qui a fuité ne suffit pas ; il reste dans l'historique Git. **Changez le secret** d'abord.
+
+### 11. Infrastructure as code {#topic-iac}
+
+**L'image à retenir :** le plan d'un architecte. Au lieu de construire chaque pièce à la main et de mémoire, on écrit le plan et le constructeur produit la même maison à chaque fois.
+
+#### Q55. 🟢 Qu'est-ce que Terraform, et comment ça marche ? {#terraform-basics}
+**Réponse :**
+
+- **Infrastructure as code** (IaC) : serveurs, réseaux et bases sont décrits dans des fichiers, relus et versionnés comme du code.
+- **Terraform** (ou son fork open source OpenTofu) est **déclaratif** : vous écrivez ce que vous voulez, il trouve les étapes.
+- Un **provider** parle à un cloud ; une **resource** est une chose à créer.
+- `init` télécharge les providers, `plan` montre ce qui changerait, `apply` l'exécute, `destroy` supprime tout.
+
+**Exemple :**
+
+```hcl
+provider "aws" {
+  region = "eu-west-3"
+}
+
+resource "aws_s3_bucket" "uploads" {
+  bucket = "shop-uploads-prod"
+}
+```
+
+```bash
+terraform init
+terraform plan -out=tfplan   # lisez-le avant d'appliquer
+terraform apply tfplan
+```
+
+**Pourquoi c'est un piège :** appliquer sans lire le plan. `-/+` veut dire « détruire puis recréer » : sur une base, c'est une perte de données.
+
+#### Q56. 🟡 Que sont le state Terraform et le drift ? {#terraform-state-drift}
+**Réponse :**
+
+- Le **state** est la mémoire de Terraform : quel objet réel correspond à quelle ligne de code.
+- Gardez-le **distant, partagé, verrouillé et chiffré** (par exemple dans un bucket S3), jamais dans Git : il peut contenir des secrets.
+- **Drift** (dérive) = la réalité ne correspond plus au code, en général parce que quelqu'un a cliqué dans la console.
+- Corrigez en décidant quel côté a raison : mettre le code à jour, ou appliquer pour le rétablir. On adopte des objets existants avec `import`.
+- Protégez les ressources critiques avec `prevent_destroy`.
+
+**Exemple :**
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket       = "shop-tfstate"
+    key          = "prod/terraform.tfstate"
+    region       = "eu-west-3"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+```
+
+```bash
+terraform plan -detailed-exitcode   # code de sortie 2 = il y a des différences (contrôle de drift en CI)
+```
+
+**Pourquoi c'est un piège :** deux personnes qui appliquent en même temps avec chacune un state local. Résultat : des ressources en double ou orphelines.
+
+### 12. Observabilité et dépannage {#topic-observability}
+
+**L'image à retenir :** le tableau de bord d'une voiture. Les voyants disent que quelque chose ne va pas, les jauges disent à quel point, et le rapport du mécanicien dit pourquoi. Le sujet complet est dans [Observabilité & performance](observability.md).
+
+#### Q57. 🟢 Que sont les logs, les métriques, les traces et les health checks ? {#logs-metrics-traces-health}
+**Réponse :** l'**observabilité**, c'est pouvoir comprendre ce que fait le système à partir de ce qu'il émet.
+
+| Signal | Répond à | Exemples d'outils |
+|---|---|---|
+| **Métrique** : un nombre dans le temps | y a-t-il un problème ? de quelle ampleur ? | Prometheus + Grafana |
+| **Trace** : le chemin d'une requête à travers les services | où part le temps ? | OpenTelemetry, Jaeger |
+| **Log** : un événement écrit par l'application | que s'est-il passé exactement ? | Elasticsearch/Kibana, Loki |
+| **Health check** | cette instance est-elle utilisable ? | Spring Actuator |
+
+Un **trace id** commun dans chaque ligne de log les relie.
+
+**Exemple :**
+
+```json
+{"time":"2026-03-02T10:02:01.442Z","level":"ERROR","traceId":"4bf92f35","msg":"payment refused","orderId":123}
+```
+
+**Pourquoi c'est un piège :** loguer des mots de passe, des jetons ou des données personnelles.
+
+#### Q58. 🟡 Sur quoi alerter, et que faire pendant un incident ? {#alerting-incident-handling}
+**Réponse :**
+
+- Alertez sur ce que **ressentent les utilisateurs** : taux d'erreur, latence, disponibilité. Pas sur chaque pic de CPU (S22).
+- **SLO** (objectif de niveau de service) : la cible, par exemple « 99,9 % des requêtes réussissent ». Le **budget d'erreur** est la part d'échecs qu'il autorise encore.
+- Pendant un incident : **rétablir le service d'abord** (rollback, flag coupé, mise à l'échelle), communiquer, puis chercher la cause racine.
+- Ensuite, un **post-mortem sans blâme** : ce qui s'est passé, pourquoi c'était possible, quelles actions l'empêchent.
+- Un **runbook** est la procédure écrite pour une alerte connue.
+
+**Exemple :**
+
+```yaml
+- alert: HighErrorRate
+  expr: |
+    sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+      / sum(rate(http_server_requests_seconds_count[5m])) > 0.05
+  for: 5m
+  annotations: { runbook: "https://wiki.example.com/runbooks/api-errors" }
+```
+
+**Pourquoi c'est un piège :** déboguer pendant une heure alors qu'un rollback d'une minute aurait aidé les utilisateurs.
+
+#### Q59. 🟡 Quelle méthode suivre pour dépanner n'importe quel problème de production ? {#troubleshooting-method}
+**Réponse :** le même schéma pour chaque problème :
+
+1. **Symptôme :** qu'est-ce qui échoue exactement, pour qui, depuis quand ?
+2. **Qu'est-ce qui a changé ?** Déploiement, configuration, trafic, données, certificat.
+3. **Stopper les dégâts** si des utilisateurs souffrent (rollback, flag coupé).
+4. **Localiser la couche**, de l'extérieur vers l'intérieur (tableau ci-dessous).
+5. **Une hypothèse à la fois**, vérifiée par une commande ou un graphe.
+6. **Corriger, vérifier, prévenir** (test, alerte, règle).
+
+**Exemple :**
+
+| Couche | Vérification |
+|---|---|
+| DNS | `dig shop.example.com` |
+| TLS | `openssl s_client -connect shop.example.com:443` |
+| Load balancer / Ingress | ses logs, `502` / `504` |
+| Service | `kubectl get endpoints` |
+| Pod | `kubectl get pods`, `describe`, `logs --previous` |
+| Application | métriques, traces, logs |
+| Base / dépendance | requêtes lentes, pool de connexions, son propre tableau de bord |
+
+**Pourquoi c'est un piège :** changer plusieurs choses à la fois : on ne sait plus ce qui a réparé, ni ce qui a aggravé.
+
+#### Q60. 🟡 La latence bondit juste après un déploiement : que vérifiez-vous, et dans quel ordre ? {#api-latency-jumps-right-after}
+**Réponse :** **stabiliser d'abord, diagnostiquer ensuite.**
+
+1. **Confirmer et délimiter :** est-ce que ça commence avec le déploiement ? Quels endpoints, Pods, utilisateurs ? Regardez le **p95** et le **p99** (le temps sous lequel finissent 95 % et 99 % des requêtes), pas la moyenne.
+2. **Limiter les dégâts :** rollback ou arrêt du canary (Q50) ; garder la mauvaise version en staging pour l'étudier.
+3. **Ce qui a changé :** code, montée de version d'une dépendance ou de la JVM, configuration, flags, migration (index manquant, verrou, voir [Persistance Q63](persistence-sql-postgres.md#safe-process-schema-migration-production)), replicas et limits.
+4. **Suivre une requête :** les métriques disent *où*, les traces *quelle étape*, les logs *pourquoi*.
+5. **Suspects habituels :** démarrage à froid (caches et pools vides, readiness trop tôt), nouveau **N+1** (une requête par ligne) ou index manquant, pool de connexions réduit, throttling CPU, timeout ou retry modifié, appel devenu synchrone, verrou sur un chemin chargé, trop de logs.
+6. **Corriger et protéger :** reproduire avec un profiler ou un test de charge, ajouter un contrôle en CI, écrire le post-mortem.
+
+**Exemple :**
+
+```text
+12:03 déploiement v2.14 -> 12:05 p95 /appointments 180 ms -> 2,4 s, p50 inchangé, erreurs stables
+Trace : 2,1 s dans "SELECT ... FROM appointment WHERE patient_id = ?"  (lit toute la table)
+Diff : la nouvelle requête filtre sur une colonne sans index
+Action : rollback (12:11, p95 revenu à 190 ms) -> ajout de l'index CONCURRENTLY -> redéploiement en canary
+```
+
+**Pourquoi c'est un piège :** chercher le bug pendant que les utilisateurs souffrent. Et un p95 en hausse avec un p50 stable veut dire que seules **certaines** requêtes sont lentes : trouvez lesquelles.
+
+#### Q61. 🔴 Racontez comment vous ramenez le p95 d'un endpoint de 9 secondes à 250 ms. {#reducing-endpoint-p95-latency-9}
+**Réponse :** **mesurer, supposer, changer une chose, re-mesurer.**
+
+1. **Référence et cible :** le p95 est à 9 s, l'objectif à 300 ms. Reproduire avec un test de charge sur des données réalistes.
+2. **Trouver la partie lente sans deviner :** les traces montrent 8,4 s au même endroit ; un **profiler** (JFR, async-profiler), le log des requêtes lentes et `EXPLAIN (ANALYZE, BUFFERS)` la désignent ([Persistance Q51](persistence-sql-postgres.md#read-analyze-output-diagnose-slow), [Java Q90](java-core-jvm.md#profile-slow-cpu-hungry-java)).
+3. **Causes habituelles :** N+1 ([Persistance Q68](persistence-sql-postgres.md#n-1-query-problem-name)), index manquant, filtrage en mémoire, pas de pagination, appels l'un après l'autre, attente d'une connexion, conversion d'objets énormes.
+4. **Corriger la plus grosse part d'abord :** retirer 8,4 s sur 9 vaut mieux que polir les 0,6 restantes.
+5. **Vérifier :** même charge, mêmes données, même machine ; comparer p50/p95/p99, débit, erreurs, usage de la base ; les tests passent toujours ([Spring Q86](spring-architecture.md#load-test-rest-api-gatling)).
+6. **Dire les compromis :** un index ralentit les écritures, un cache peut être périmé.
+7. **Le garder :** alerte p95 et budget de performance en CI.
+
+**Exemple :**
+
+```java
+// Avant : 1 requête pour la liste + 2 par ligne (N+1), environ 800 requêtes
 List<Appointment> list = repo.findByDay(day);
 list.forEach(a -> dto.add(a.getDoctor().getName(), a.getPatient().getName()));
 
-// Après : une requête, seulement les colonnes utiles, paginée.
+// Après : une seule requête, les seules colonnes utiles, paginée
 @Query("""
   select new com.acme.AppointmentRow(a.id, a.start, d.name, p.name)
   from Appointment a join a.doctor d join a.patient p
@@ -1117,972 +1543,620 @@ CREATE INDEX CONCURRENTLY idx_appt_day_start ON appointment (day, start_at);
 ```
 
 ```text
-             avant    après N+1    + index    + DTO/page   + cache/parallèle
-p95          9,0 s      1,2 s      0,30 s      0,18 s         0,12 s
-Requêtes BD  801        3          3           2              1
+              avant    après correction N+1   + index   + DTO/page   + cache/parallèle
+p95           9,0 s          1,2 s            0,30 s      0,18 s          0,12 s
+requêtes BDD  801            3                3           2               1
 ```
 
-**Pourquoi c'est un piège :** annoncer un résultat sans référence, sans test reproductible ni tableau avant/après ressemble à
-de la chance. Les intervieweurs sondent aussi ce que vous n'avez *pas* fait (pas de cache prématuré, pas de réécriture) et ce
-que le correctif a coûté.
+**Pourquoi c'est un piège :** un résultat sans référence ni chiffres avant/après ressemble à de la chance. Dites aussi ce que vous n'avez **pas** fait (pas de cache prématuré, pas de réécriture).
 
-#### Q40. Expliquez comment déboguer de bout en bout un problème « ça marche sur ma machine, ça échoue en CI/production ». {#debugging-machine-fails-ci-production}
-Commencez par établir exactement *où* la divergence se produit — reproduisez l'échec directement dans
-l'environnement cible si c'est possible (ne déboguez pas à l'aveugle à partir des seuls logs si vous pouvez obtenir
-un shell dans le container/pod en échec). Comparez systématiquement les deux environnements selon les axes
-qui diffèrent couramment : variables d'environnement et configuration (Q18, [Spring S1](spring-architecture.md#service-perfectly-local-development-but), [Spring S3](spring-architecture.md#changes-application-properties-don-seem)), versions
-d'image de base/OS/bibliothèques si l'un tourne dans Docker et pas l'autre, permissions de fichiers et
-propriété des volumes montés, et valeurs par défaut de timezone/locale (une différence silencieuse classique entre la locale
-de l'hôte d'un développeur et la locale `C` par défaut d'un container minimal, cassant le parsing de dates ou
-le tri de façon subtile). Si la divergence est réellement une régression récente plutôt qu'une
-différence d'environnement, `git bisect` (Q29) — exécuté dans l'environnement précis où cela
-échoue réellement, pas en local — isole efficacement le commit fautif plutôt que de
-relire manuellement un gros diff. Une fois isolé, la correction est généralement l'une des deux : rendre les deux
-environnements plus cohérents (faire tourner en local le même environnement containerisé que celui de la CI/
-production, supprimant à la source la classe de bugs « ça marche sur ma machine »), ou corriger un
-vrai bug dépendant de l'environnement que le code n'aurait pas dû avoir (une hypothèse codée en dur sur la
-locale, la timezone ou l'accessibilité réseau).
+#### Q62. 🔴 « Ça marche sur ma machine » mais échoue en CI ou en production : comment déboguer ? {#debugging-machine-fails-ci-production}
+**Réponse :**
+
+1. **Reproduire là où ça échoue**, si vous pouvez y ouvrir un shell.
+2. **Comparer les deux environnements :** configuration et variables (Q53, [Spring S1](spring-architecture.md#service-perfectly-local-development-but), [Spring S3](spring-architecture.md#changes-application-properties-don-seem)), versions de l'image, du système et des bibliothèques, droits sur les fichiers, **fuseau horaire et locale** (les conteneurs sont souvent en UTC avec une locale minimale).
+3. **Une régression récente ?** `git bisect` (Q13), lancé là où ça échoue.
+4. **Corriger la cause :** rapprocher les environnements (lancer le même conteneur en local), ou retirer du code l'hypothèse cachée.
 
 **Exemple :**
 
 ```bash
-# 1. Comparer les environnements : même image, même config ?
-docker run --rm my-app:ci-4812 env | sort > ci.env ; env | sort > local.env ; diff ci.env local.env
-docker run --rm my-app:ci-4812 sh -c 'date; locale; cat /etc/os-release | head -2'   # TZ, locale, OS
-
-# 2. Reproduire à l'endroit qui échoue, pas en local
+docker run --rm shop-api:ci-4812 env | sort > ci.env ; env | sort > local.env ; diff ci.env local.env
+docker run --rm shop-api:ci-4812 sh -c 'date; locale; cat /etc/os-release | head -2'
 kubectl debug -it pod/api-7d9f --image=busybox --target=app -- sh
-
-# 3. Si c'est une régression, bisect dans l'environnement qui échoue
 git bisect start HEAD v1.8.0 && git bisect run ./ci-repro.sh
 ```
 
-### Sécurité
+**Pourquoi c'est un piège :** deviner depuis son ordinateur au lieu de regarder l'environnement qui échoue.
 
-#### Q41. Comment gérer les secrets applicatifs dans Kubernetes — Kubernetes Secrets, Vault, ou un external secrets operator ? {#application-secrets-managed-kubernetes-kubernetes}
-Partez des menaces : secrets commités dans Git, secrets lisibles par quiconque a accès au cluster, credentials de longue durée qui ne sont jamais renouvelés,
-et absence de piste d'audit. Les objets Kubernetes `Secret` simples sont en base64, pas chiffrés (Q25) : ils nécessitent un chiffrement au repos
-(provider KMS), un RBAC strict (qui peut `get secrets` dans un namespace), et ils doivent quand même *provenir* de quelque part — les commiter
-dans Git est le mauvais endroit. Les patterns courants gardent la source de vérité dans un gestionnaire externe (AWS Secrets Manager, GCP
-Secret Manager, Azure Key Vault, HashiCorp Vault) : l'**External Secrets Operator** (ou le driver CSI Secrets Store) synchronise
-des secrets choisis dans le cluster sous forme de `Secret`s ou de fichiers montés, authentifié par l'identité du workload (IRSA/Workload Identity), de sorte qu'aucun credential
-statique ne traîne dans les manifests ; **Sealed Secrets/SOPS** permettent de conserver des secrets *chiffrés* dans Git pour le GitOps quand on ne
-fait pas tourner de gestionnaire externe. **Vault** va plus loin avec des **credentials dynamiques de courte durée** (un utilisateur de base de données créé à la demande
-avec un bail d'1 heure) et des logs d'audit détaillés, au prix de l'exploitation de Vault (HA, unsealing, mises à jour). Règles de conception : donner à chaque workload sa propre identité et le moindre
-privilège, préférer les fichiers montés aux variables d'environnement (les env vars fuient dans les crash dumps, `docker inspect` et les processus enfants),
-rendre l'application capable de **recharger les secrets renouvelés** sans redéploiement, renouveler selon un calendrier et immédiatement en cas de suspicion de fuite,
-et scanner les dépôts et les images à la recherche de secrets commités (S9). Choisir selon la taille de l'équipe : une petite équipe sur un seul cloud est bien servie par le gestionnaire de secrets
-du cloud plus External Secrets ; Vault devient rentable quand on a besoin de credentials dynamiques, d'une cohérence multi-cloud et d'exigences d'audit fortes.
+## 🎯 Scénarios réels {#scenarios}
 
-**Exemple :**
+Regroupés dans le même ordre que les thèmes. Avant d'ouvrir une réponse, écrivez vos trois premières hypothèses.
 
-```yaml
-# External Secrets Operator : source de vérité dans AWS Secrets Manager, rien de sensible dans Git
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata: { name: db-credentials }
-spec:
-  refreshInterval: 1h                     # récupère les valeurs après rotation
-  secretStoreRef: { name: aws-sm, kind: ClusterSecretStore }
-  target: { name: db-credentials }        # Secret Kubernetes résultant, monté en fichier
-  data:
-    - secretKey: password
-      remoteRef: { key: prod/payments/db, property: password }
-```
+### Réseau et Git
 
-### Temps réel
+### S20. Les utilisateurs voient soudain des alertes de sécurité et les clients d'API échouent avec `x509: certificate has expired` {#users-suddenly-get-browser-security}
+- **Symptômes :** à 02:14 un samedi, le navigateur affiche `NET::ERR_CERT_DATE_INVALID`, les appels des partenaires échouent, les appels mTLS internes aussi. Rien n'a été déployé.
 
-#### Q42. Polling, Server-Sent Events ou WebSockets — comment pousser des mises à jour vers le navigateur, et comment cela passe-t-il à l'échelle ? {#polling-server-sent-events-websockets}
-**Réponse :** Le **polling** (ou long polling) est le plus simple et fonctionne partout ; il suffit quand des mises à
-jour toutes les 10–30 s sont acceptables. Les **Server-Sent Events** sont un flux unidirectionnel du serveur vers le
-navigateur en HTTP simple : reconnexion automatique avec `Last-Event-ID`, passage facile des proxies, adaptés aux
-notifications, à la progression et aux tableaux de bord en direct. Les **WebSockets** sont bidirectionnels et à faible
-latence, adaptés au chat, à l'édition collaborative et aux jeux, mais il faut gérer soi-même reconnexion, heartbeats et
-authentification (STOMP sur WebSocket aide dans Spring). La montée en charge est la partie difficile pour les deux
-options de push : les connexions sont **longues et avec état**, donc avec plusieurs pods un message produit sur le
-pod A doit atteindre un utilisateur connecté au pod B. Utilisez un **backplane pub/sub** (Redis pub/sub, Kafka, un
-relais de broker STOMP vers RabbitMQ), et vérifiez les timeouts d'inactivité de l'ingress, les limites de connexions par
-pod et l'arrêt gracieux (les clients se reconnectent ailleurs). Sur la stack servlet, préférez les virtual threads ou
-WebFlux, pour que des milliers de connexions inactives n'occupent pas chacune un thread de plateforme.
-
-**Exemple :**
-
-```java
-@GetMapping(path = "/api/orders/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-Flux<ServerSentEvent<OrderStatus>> events(@PathVariable long id) {
-    return statusUpdates.forOrder(id)                       // alimenté par Redis/Kafka, pas la mémoire locale
-        .map(s -> ServerSentEvent.builder(s).id(s.version()).build());
-}
-```
-
-## 🎯 Scénarios réels
-
-### S1. Un container meurt de façon répétée avec le code de sortie 137, et les logs ne montrent rien d'utile {#container-repeatedly-dies-exit-code}
-- **Symptômes :** `docker ps -a` montre le code de sortie 137 sur un container arrêté brutalement ; aucun
-  log applicatif n'a capturé l'arrêt.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Lancez `docker inspect` sur le container arrêté et vérifiez `State.OOMKilled` — si
-  `true`, le container a dépassé sa limite mémoire et l'OOM killer du kernel l'a terminé avec
-  `SIGKILL`, ce qui ne laisse aucune occasion de logger quoi que ce soit en partant (Q17).
+- **Diagnostic :** regarder le certificat réellement servi, puis chercher pourquoi le renouvellement a échoué : challenge cert-manager bloqué par une redirection ou un pare-feu, identifiants DNS expirés, limite de débit, certificat manuel dans l'agenda de personne, certificat renouvelé **non rechargé** par le serveur, ou autorité interne/intermédiaire expirée.
 - **Exemple :**
 
   ```bash
-  $ docker inspect mycontainer --format '{{.State.OOMKilled}}'
-  true
+  echo | openssl s_client -connect host:443 -servername host 2>/dev/null | openssl x509 -noout -dates -issuer -subject
+  kubectl get certificate,certificaterequest,order,challenge -A
+  kubectl describe challenge <name>   # "Waiting for HTTP-01 challenge propagation: 404"
   ```
 
-- **Résolution :** Si l'usage se stabilise sous un plafond raisonnable mais que la limite actuelle est simplement trop
-  serrée, augmentez la limite mémoire. Si l'usage croît sans borne dans le temps, c'est une vraie
-  fuite mémoire applicative (scénarios de fuites S5, S21 de [Java](java-core-jvm.md)) qui nécessite une correction du code, pas une augmentation de limite.
-- **Prévention :** Faites des load tests avec une pression mémoire réaliste avant de fixer les limites de production, et
-  alertez sur la tendance d'usage mémoire qui approche la limite configurée, pas seulement sur l'événement OOMKill
-  une fois qu'il s'est déjà produit.
+- **Résolution :** rétablir d'abord le service (`cmctl renew`, ou installer un certificat à la main et recharger), puis corriger la cause. Revérifier chaque point d'entrée, aussi depuis l'extérieur.
+- **Prévention :** renouvellement automatique (cert-manager/ACME), alertes 30, 14 et 7 jours avant expiration, un inventaire incluant les certificats internes et clients, des serveurs qui rechargent leurs certificats.
 
 </details>
 
-### S2. Une application démarre avec succès mais échoue immédiatement à joindre une dépendance, uniquement quand elle tourne dans un container {#application-starts-successfully-but-immediately}
-- **Symptômes :** Exactement le même code et la même config fonctionnent en exécution directe sur la machine d'un développeur,
-  mais dans un container Docker, un appel vers ce qui devrait être « la même base de données/le même service » n'arrive pas à
-  se connecter.
+### S7. Un bug est apparu quelque part dans deux mois de commits {#regression-reported-but-unclear-last}
+- **Symptômes :** cassé aujourd'hui, fonctionnait il y a deux mois, des centaines de commits entre les deux.
+- **Diagnostic/résolution :** `git bisect` (Q13) : environ 9 étapes pour 300 commits.
+- **Exemple :**
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+  ```bash
+  git bisect start && git bisect bad HEAD && git bisect good v3.4.0
+  git bisect run ./reproduce.sh
+  ```
+
+- **Prévention :** des commits petits et ciblés, et un moyen automatique de reproduire un bug.
+
+### Docker
+
+### S1. Un conteneur meurt sans cesse avec le code 137 et les logs ne montrent rien {#container-repeatedly-dies-exit-code}
+- **Symptômes :** `docker ps -a` affiche `Exited (137)` ; aucun message d'arrêt.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Presque toujours une incohérence d'hypothèse réseau — `localhost` dans le
-  container désigne le network namespace du container lui-même, pas l'hôte ni un autre container
-  comme ce pourrait être le cas sur du bare metal, et l'adresse réellement joignable de la dépendance dans le
-  réseau de containers (un nom de service sur un réseau Docker, ou `host.docker.internal`) est différente.
+- **Diagnostic :** `OOMKilled: true` veut dire que la limite mémoire a été dépassée et que le noyau a envoyé `SIGKILL` (Q24).
+- **Exemple :**
+
+  ```bash
+  docker inspect mycontainer --format '{{.State.OOMKilled}}'   # true
+  ```
+
+- **Résolution :** usage stable mais limite trop basse : l'augmenter. Usage qui monte toujours : une fuite mémoire à corriger dans le code (scénarios S5, S21 de [Java](java-core-jvm.md)).
+- **Prévention :** test de charge avant de choisir les limites ; alerter quand la mémoire **approche** de la limite.
+
+</details>
+
+### S2. L'application démarre mais n'atteint pas sa base, seulement en conteneur {#application-starts-successfully-but-immediately}
+- **Symptômes :** même code et même configuration fonctionnent sur un ordinateur.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** `localhost` dans le conteneur, c'est le conteneur lui-même (Q22).
 - **Exemple :**
 
   ```yaml
-  # docker-compose.yml
   services:
     app:
       environment:
-        - DB_HOST=localhost   # se résout vers le namespace du container app lui-même, pas vers le service db
+        - DB_HOST=localhost   # faux. Correction : DB_HOST=db
     db:
-      image: postgres
-  # Correction : DB_HOST=db (le nom du service sur le même réseau Docker)
+      image: postgres:17
   ```
 
-- **Résolution :** Remplacez la référence `localhost` codée en dur par l'adresse correcte pour le
-  contexte réseau réel du container — le nom de service/container de la dépendance si les deux tournent dans
-  le même réseau Docker, ou l'adresse de pont vers l'hôte appropriée si elle est réellement sur
-  l'hôte.
-- **Prévention :** Ne codez jamais `localhost` en dur pour une dépendance dans une configuration destinée à tourner
-  en container — rendez toujours l'hôte cible configurable par variable d'environnement, avec une valeur par défaut
-  adaptée à chaque environnement.
+- **Résolution :** utiliser le nom du service, ou `host.docker.internal` si la base tourne vraiment sur l'hôte.
+- **Prévention :** ne jamais coder `localhost` en dur ; rendre les adresses configurables.
 
 </details>
 
-### S3. Un pod Kubernetes entre de façon répétée en `CrashLoopBackOff` {#kubernetes-pod-repeatedly-enters-crashloopbackoff}
-- **Symptômes :** `kubectl get pods` montre un pod qui redémarre avec un intervalle de backoff croissant, sans jamais
-  atteindre un état running stable.
+### S14. Les images ont tellement grossi que pipelines et déploiements sont lents {#docker-images-have-grown-large}
+- **Symptômes :** build, push et pull prennent des minutes de plus qu'avant.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** `kubectl logs <pod> --previous` (les logs de l'instance précédente, crashée, puisque
-  l'instance courante n'a peut-être encore rien loggé) montre généralement directement la vraie raison du crash
-  — une exception au démarrage, une variable d'environnement/config obligatoire manquante, ou un
-  check de dépendance en échec sur lequel l'application plante intentionnellement. Si les logs sont vides, consultez
-  `kubectl describe pod` pour la raison de sortie (souvent OOMKilled, même diagnostic que S1, mais au niveau du
-  scheduling Kubernetes plutôt que de Docker seul).
+- **Diagnostic :** l'image finale contient les outils de build (JDK, cache Maven, `node_modules` de développement).
+- **Exemple :**
+
+  ```bash
+  docker images | grep myapp        # myapp 1.8GB
+  docker history myapp:latest       # quelle couche est lourde ?
+  ```
+
+- **Résolution :** build multi-étapes (Q19), petite image de base d'exécution, `.dockerignore`.
+- **Prévention :** multi-étapes par défaut ; suivre la taille des images en CI.
+
+</details>
+
+### CI/CD
+
+### S8. La CI est verte mais la fonctionnalité casse en production {#ci-passes-cleanly-every-check}
+- **Symptômes :** tous les tests et contrôles passent, les vrais utilisateurs ont une erreur.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** le test et la production diffèrent : un simulateur qui se comporte mieux que le vrai service, une autre valeur de configuration ou de flag, ou simplement un chemin qu'aucun test ne couvre.
+- **Exemple :**
+
+  ```yaml
+  PAYMENT_GATEWAY_URL: http://mock-gateway:8080   # le simulateur ne fait jamais de timeout ; le vrai, si
+  ```
+
+- **Résolution :** écrire un test qui échoue comme la production, corriger, et rapprocher l'environnement de test pour cette dépendance.
+- **Prévention :** lister régulièrement les différences entre test et production.
+
+</details>
+
+### S15. Après un rollback, l'ancienne version échoue encore, car la base a changé {#after-blue-green-deployment-rolled}
+- **Symptômes :** revenir à la version précédente devrait tout réparer, mais elle échoue maintenant sur la base.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** la migration de la nouvelle version n'est pas compatible avec l'ancien code. Le rollback de l'application n'annule pas le schéma.
+- **Exemple :**
+
+  ```sql
+  ALTER TABLE orders DROP COLUMN legacy_status;   -- l'ancienne version l'utilise encore
+  ```
+
+- **Résolution :** annuler la migration est risqué dès qu'il y a de nouvelles données ; restaurer la colonne ou corriger en avançant. La prochaine fois, faire des changements additifs ([Persistance Q64](persistence-sql-postgres.md#safely-add-null-column-50)).
+- **Prévention :** pour chaque migration, demander : « la version précédente peut-elle encore tourner dessus ? » (Q30)
+
+</details>
+
+### Kubernetes
+
+### S3. Un Pod est en `CrashLoopBackOff` {#kubernetes-pod-repeatedly-enters-crashloopbackoff}
+- **Symptômes :** le Pod redémarre avec un délai croissant et ne reste jamais debout.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** `logs --previous` montre en général la raison : réglage manquant, exception au démarrage, dépendance injoignable. Pas de logs : `describe` et chercher `OOMKilled`.
 - **Exemple :**
 
   ```bash
   $ kubectl logs orders-7d9f8-x2k4p --previous
   Error: required env var DATABASE_URL is not set
-  $ kubectl describe pod orders-7d9f8-x2k4p | grep -A2 "Last State"
+  $ kubectl describe pod orders-7d9f8-x2k4p | grep -A3 "Last State"
   ```
 
-- **Résolution :** Corrigez l'échec de démarrage sous-jacent identifié dans les logs, ou ajustez les
-  limites de ressources s'il s'agit de mémoire, ou corrigez une référence ConfigMap/Secret manquante si c'est là que réside le problème.
-- **Prévention :** Échouez vite et *bruyamment* sur une configuration obligatoire manquante au démarrage (un
-  message d'erreur clair nommant la config manquante), plutôt qu'un crash générique qui oblige à fouiller
-  les logs pour l'identifier — cela transforme une investigation de `CrashLoopBackOff` en une lecture de log de cinq secondes
-  au lieu d'un exercice de devinette.
+- **Résolution :** corriger l'erreur de démarrage, les limits ou le ConfigMap/Secret manquant.
+- **Prévention :** échouer au démarrage avec un message qui nomme ce qui manque.
 
 </details>
 
-### S4. Pendant un rollout, une rafale d'erreurs `502`/`503` touche les utilisateurs, en corrélation exacte avec l'arrivée de nouveaux pods {#during-rollout-burst-502-503}
-- **Symptômes :** Les erreurs explosent spécifiquement pendant les déploiements, pour les requêtes routées vers des pods
-  nouvellement créés, et se résorbent une fois le rollout terminé.
+### S18. Un déploiement est bloqué en `ImagePullBackOff` {#new-deployment-stuck-imagepullbackoff-errimagepull}
+- **Symptômes :** les nouveaux Pods ne démarrent pas, les anciens continuent de servir, le pipeline dit toujours « succès » car le YAML a été accepté.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** La readiness probe (Q19) ne reflète pas fidèlement le moment où le pod peut réellement
-  servir du trafic — soit elle est totalement absente (Kubernetes suppose « ready » immédiatement au
-  démarrage du container) soit elle vérifie quelque chose de trop superficiel (le processus est up) plutôt que quelque chose
-  qui reflète réellement la disponibilité (dépendances connectées, caches chauffés, le véritable endpoint de santé
-  que l'application expose à cet effet).
+- **Diagnostic :** lire les Events de `describe pod` : tag faux ou jamais poussé, identifiants du registre absents ou expirés, pas d'accès réseau au registre, limite de débit (`toomanyrequests`), ou mauvaise architecture processeur (`no matching manifest`).
 - **Exemple :**
 
-  ```yaml
-  # Totalement absente -> Kubernetes route le trafic dès l'instant où le processus du container démarre :
-  # readinessProbe: (none configured)
+  ```text
+  Warning  Failed  kubelet  Failed to pull image "registry.example.com/orders:1.4.2": ... 401 Unauthorized
   ```
 
-- **Résolution :** Ajoutez ou corrigez la readiness probe pour vérifier un endpoint de santé pertinent qui ne
-  renvoie un succès que lorsque l'application est réellement capable de servir du trafic (dépendances
-  connectées, warm-up requis terminé), afin que Kubernetes ne route pas de trafic vers le pod tant que
-  ce n'est pas vrai.
-- **Prévention :** Considérez une readiness probe correcte comme une partie obligatoire de la livraison de tout nouveau service,
-  testée spécifiquement en observant un rollout sous charge en staging avant de lui faire confiance en
-  production — cette classe de bug est invisible jusqu'à ce qu'un vrai rollout sous trafic réel la révèle.
+- **Résolution :** pousser le tag, renouveler le secret de pull, ouvrir le réseau, mettre les images de base en miroir, ou construire pour les deux architectures. Puis vérifier `kubectl rollout status`.
+- **Prévention :** déployer seulement après un push réussi ; faire **attendre le rollout** par le pipeline et échouer au-delà d'un délai.
 
 </details>
 
-### S5. Un déploiement provoque une rafale d'erreurs précisément au moment où les anciens pods sont terminés, pas quand les nouveaux démarrent {#deployment-causes-burst-errors-specifically}
-- **Symptômes :** Distinct de S4 — les erreurs corrèlent avec la *terminaison* des pods pendant le rollout, pas avec
-  leur démarrage, et touchent des requêtes qui étaient vraisemblablement déjà en cours ou routées à nouveau juste
-  au moment où l'ancien pod s'arrêtait.
+### S4. Des erreurs `502`/`503` quand les nouveaux Pods arrivent {#during-rollout-burst-502-503}
+- **Symptômes :** erreurs seulement pendant les déploiements, sur les nouveaux Pods.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** C'est la race condition graceful-shutdown/désenregistrement d'endpoint de la Q22 — le load
-  balancer/Service n'a pas fini de retirer le pod en cours de terminaison de sa table de routage avant que
-  le pod cesse réellement d'accepter des connexions, si bien que certaines requêtes atterrissent sur un pod qui est déjà
-  en train de s'arrêter.
+- **Diagnostic :** la readiness probe est absente ou trop faible : le trafic arrive avant que l'application soit prête.
 - **Exemple :**
 
   ```yaml
-  # preStop delay manquant -> le pod peut cesser d'accepter des connexions avant que le Service
-  # ait fini de le désenregistrer :
+  # readinessProbe : (aucune)  -> trafic dès que le processus démarre
+  ```
+
+- **Résolution :** ajouter une readiness probe qui ne réussit que quand l'application peut vraiment servir (Q40).
+- **Prévention :** tester un rollout sous charge en staging.
+
+</details>
+
+### S5. Des erreurs quand les anciens Pods sont arrêtés {#deployment-causes-burst-errors-specifically}
+- **Symptômes :** contrairement à S4, les erreurs coïncident avec l'**arrêt** des Pods.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** le Pod cesse d'accepter des connexions avant que le Service l'ait retiré de sa liste.
+- **Exemple :**
+
+  ```yaml
   terminationGracePeriodSeconds: 30
-  # lifecycle.preStop: (none configured)
+  # lifecycle.preStop : (aucun)
   ```
 
-- **Résolution :** Ajoutez un hook `preStop` avec un bref sleep avant que l'application ne commence sa propre
-  séquence d'arrêt, laissant à la mise à jour des endpoints du Service/load balancer le temps de se propager avant que
-  le pod cesse réellement d'accepter de nouvelles connexions, combiné à un `terminationGracePeriodSeconds`
-  suffisamment grand pour que les requêtes en cours se terminent.
-- **Prévention :** Testez les rollouts sous charge synthétique continue en staging en surveillant spécifiquement
-  la garantie d'un taux d'erreur nul sur tout le cycle de déploiement — cette classe de race est facile
-  à manquer sans générer délibérément du trafic exactement pendant un déploiement.
+- **Résolution :** une courte attente en `preStop` et un arrêt progressif (Q43).
+- **Prévention :** envoyer un trafic de test continu pendant un déploiement en staging et exiger zéro erreur.
 
 </details>
 
-### S6. Le volume excessif de requêtes d'un seul client dégrade les temps de réponse de tous les autres clients d'une API partagée {#single-client-excessive-request-volume}
-- **Symptômes :** La latence globale de l'API et le taux d'erreur explosent, et l'investigation attribue l'essentiel du
-  volume à un client/une clé d'API effectuant bien plus de requêtes que n'importe quel usage normal raisonnable.
+### S10. L'autoscaling ne réagit pas alors que le service est surchargé {#autoscaling-doesn-kick-despite-service}
+- **Symptômes :** latence et erreurs montent, pas le nombre de replicas.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Aucun rate limiting (Q11) n'est en place sur le ou les endpoints concernés, donc le trafic
-  excessif d'un client (abusif ou simplement bugué — une boucle de retry sans backoff, une tempête de retries classique)
-  consomme la capacité partagée (thread pool, connexions à la base de données) dont
-  tous les autres clients dépendent aussi.
-- **Exemple :**
-
-  ```text
-  # Access log aggregated by API key over the last hour:
-  api-key-a7f3: 480,000 requests
-  api-key-b2e1: 1,200 requests
-  ```
-
-- **Résolution :** Ajoutez immédiatement un rate limiting par client/clé d'API en mitigation (même une limite
-  grossière stoppe l'hémorragie), et relancez séparément le client fautif s'il s'agit d'un
-  partenaire/d'une intégration connu(e) pour corriger à la source son schéma de retry/de trafic.
-- **Prévention :** Le rate limiting par client doit être une partie standard et non optionnelle de la conception de toute
-  API exposée au public (ou même interne, multi-équipes) dès le lancement — le rétrofiter pendant
-  un incident actif est strictement pire que de l'avoir dès le premier jour.
-
-</details>
-
-### S7. Une régression est signalée, mais on ne sait pas lequel des commits des deux derniers mois l'a introduite {#regression-reported-but-unclear-last}
-- **Symptômes :** Un bug est confirmé présent maintenant et confirmé absent d'un build d'il y a quelques
-  mois, mais l'historique intermédiaire compte des centaines de commits et aucun suspect évident.
-- **Diagnostic/résolution :** `git bisect start`, marquez le commit actuel `bad` et l'ancien commit connu comme bon
-  `good` (Q29) — git checkout le point médian, testez-le (idéalement scripté via
-  `git bisect run` contre une reproduction automatisée du bug), marquez `good`/`bad`, et répétez ;
-  pour des centaines de commits, cela converge typiquement en moins de 10 étapes (log2 du nombre de commits)
-  plutôt que de nécessiter une revue manuelle et linéaire de toute la plage.
+- **Diagnostic :** pas de request CPU (pas de référence), ou le CPU n'est pas le goulot car l'application attend autre chose (Q42).
 - **Exemple :**
 
   ```bash
-  $ git bisect start
-  $ git bisect bad HEAD
-  $ git bisect good v3.4.0
-  $ git bisect run ./reproduce.sh
-  # Converges on the exact commit in ~8 steps instead of reviewing 300 commits by hand.
+  kubectl get hpa orders-hpa     # TARGETS <unknown>/70%
   ```
 
-- **Prévention :** Gardez des commits raisonnablement petits et ciblés (un bisect qui tombe sur un commit de 2 000 lignes
-  touchant une douzaine de choses sans rapport est bien moins utile que celui qui tombe sur un petit commit
-  à but unique), et maintenez un moyen rapide et fiable de tester « ce commit précis
-  présente-t-il le bug » (une repro automatisée) pour que `git bisect run` puisse automatiser entièrement la recherche au lieu
-  d'exiger des tests manuels à chaque étape.
-
-### S8. La CI passe proprement tous les checks, mais la fonctionnalité casse immédiatement en production {#ci-passes-cleanly-every-check}
-- **Symptômes :** Tous les tests automatisés et quality gates sont verts, pourtant la fonctionnalité déployée échoue
-  pour de vrais utilisateurs d'une façon qu'aucune suite de tests n'a détectée.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Cherchez un écart de parité d'environnement entre CI/test et production — un test
-  double/mock tenant lieu de dépendance qui se comporte différemment de la vraie en
-  production, une config ou un feature flag différent entre test et prod (une fonctionnalité désactivée
-  en test mais activée en prod, ou l'inverse), ou simplement une vraie lacune de couverture de test pour le
-  chemin précis qui a cassé.
-- **Exemple :**
-
-  ```yaml
-  # La config CI pointe vers un mock sans application de timeout :
-  PAYMENT_GATEWAY_URL: http://mock-gateway:8080
-  # La production pointe vers la vraie gateway, qui applique un timeout plus strict que le mock n'a jamais fait.
-  ```
-
-- **Résolution :** Reproduisez l'échec avec un nouveau test qui l'aurait détecté (en confirmant la
-  vraie lacune, sans se contenter de deviner), corrigez le bug sous-jacent, et évaluez spécifiquement si
-  l'environnement de test doit refléter plus fidèlement la production pour la classe de dépendance/config
-  qui a causé cet écart.
-- **Prévention :** Auditez périodiquement où les environnements de test et de production divergent (dépendances
-  mockées, config/feature flags différents) comme un exercice délibéré, plutôt que de
-  découvrir chaque écart de façon réactive après qu'il a causé un incident en production.
+- **Résolution :** définir des requests ; mettre à l'échelle sur les requêtes en cours ou la longueur de file.
+- **Prévention :** vérifier par un test de charge que la mise à l'échelle a vraiment lieu.
 
 </details>
 
-### S9. Des credentials de base de données issus d'un Secret Kubernetes se retrouvent postés dans un chat d'équipe ou un ticket, traités comme si c'était sûr {#database-credentials-kubernetes-secret-end}
-- **Symptômes :** Quelqu'un partage la sortie de `kubectl get secret db-creds -o yaml` (ou la valeur décodée
-  du base64) dans un canal de chat ou un ticket de support, apparemment en supposant qu'un « Secret » est
-  intrinsèquement protégé.
+### S11. Un Pod glouton ralentit ou évince des Pods sans rapport {#one-misbehaving-pod-causes-unrelated}
+- **Symptômes :** des services sains se dégradent parce qu'autre chose sur le même nœud prend toute la mémoire ou le CPU.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Cela confirme directement l'idée fausse de la Q25 — le base64 est un encodage, pas un
-  chiffrement, trivialement réversible par n'importe qui, et considérer le contenu d'un Secret comme sûr à partager
-  parce que « c'est un objet Secret » est exactement le faux sentiment de sécurité contre lequel met en garde la distinction
-  base64-pas-chiffré.
+- **Diagnostic :** ce Pod n'a pas de limits (Q41).
 - **Exemple :**
 
   ```bash
-  $ kubectl get secret db-creds -o jsonpath='{.data.password}' | base64 -d
-  SuperSecretPassword123
+  kubectl top pods --sort-by=memory
+  # batch-job-x  1800m  7500Mi   <- sans limite
+  # orders-api    120m   180Mi   <- évincé alors qu'il est sain
   ```
 
-- **Résolution :** Renouvelez immédiatement le credential exposé, comme pour tout autre secret divulgué
-  (la [Spring S10](spring-architecture.md#secrets-scanner-security-review-flags) s'applique à l'identique ici), et supprimez/masquez le message partagé quand c'est possible.
-- **Prévention :** Formez explicitement l'équipe au fait que les Secrets Kubernetes sont des conteneurs à accès contrôlé, pas
-  chiffrés par défaut — activez le chiffrement au repos des Secrets dans le cluster, et
-  traitez la valeur décodée de tout Secret avec la même discipline que celle d'un mot de passe en clair,
-  sans jamais la coller dans un chat ou un ticket.
+- **Résolution :** poser des limits, puis corriger la cause de cette consommation.
+- **Prévention :** exiger requests et limits par une politique d'admission (Kyverno, OPA), pas seulement en revue de code.
 
 </details>
 
-### S10. L'autoscaling ne se déclenche pas alors que le service est clairement sous forte charge {#autoscaling-doesn-kick-despite-service}
-- **Symptômes :** La latence et le taux d'erreur grimpent sous fort trafic, mais `kubectl get hpa` montre le
-  nombre de replicas inchangé, ou un scaling bien plus lent que ce que la charge justifierait.
+### S17. Le p99 vaut 10× la médiane, le CPU paraît bas et il n'y a aucune erreur {#latency-spikes-every-few-seconds}
+- **Symptômes :** p99 2 s, médiane 80 ms, dents de scie régulières ; graphe CPU vers 40 %.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Vérifiez si les pods ont une *request* CPU/mémoire configurée — le pourcentage d'
-  utilisation du HPA est calculé relativement à la request, et sans elle, le HPA n'a aucune
-  base pour scaler (Q21). Par ailleurs, vérifiez si la metric sur laquelle on scale reflète réellement
-  le vrai goulot d'étranglement — si le service est I/O-bound (bloqué sur un appel aval lent)
-  plutôt que CPU-bound, l'utilisation CPU peut rester bien sous le seuil de scaling même alors que le
-  service est réellement saturé et n'arrive pas à suivre.
-- **Exemple :**
-
-  ```bash
-  $ kubectl get hpa orders-hpa
-  NAME         REFERENCE           TARGETS         MINPODS   MAXPODS   REPLICAS
-  orders-hpa   Deployment/orders   <unknown>/70%   2         10        2
-  ```
-
-- **Résolution :** Définissez des resource requests explicites si elles manquent, et passez à (ou ajoutez) une metric
-  custom qui corrèle réellement avec la charge (profondeur de file de requêtes, nombre de requêtes en cours)
-  si le CPU n'est pas la vraie contrainte.
-- **Prévention :** Validez que le HPA se déclenche réellement sous charge réaliste pendant les load
-  tests, avant de compter sur lui comme filet de sécurité en production lors d'un vrai pic de trafic —
-  « le HPA est configuré » et « le HPA fonctionne réellement pour le profil de charge de ce service » sont
-  deux affirmations différentes.
-
-</details>
-
-### S11. Un pod défaillant fait ralentir ou évincer des pods sans rapport sur le même node {#one-misbehaving-pod-causes-unrelated}
-- **Symptômes :** Une dégradation de performance ou des évictions inattendues touchent des pods qui n'ont rien à
-  voir avec un service séparé qui consomme actuellement une mémoire/un CPU anormalement élevés, mais qui sont tous
-  colocalisés sur le même node.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Le pod fautif n'a pas de resource limits (Q20) — il est libre de consommer
-  une mémoire/un CPU illimités sur le node, affamant tous les autres pods schedulés là (« noisy neighbor »),
-  et selon la classe QoS, un pod `BestEffort` ou de faible priorité sans rapport peut être évincé en premier
-  pour soulager la pression sur le node causée entièrement par le pod illimité.
-- **Exemple :**
-
-  ```bash
-  $ kubectl top pods --sort-by=memory
-  NAME          CPU(cores)   MEMORY(bytes)
-  batch-job-x   1800m        7500Mi   <- no limit set, consuming most of the node
-  orders-api    120m         180Mi    <- evicted first despite being unrelated and healthy
-  ```
-
-- **Résolution :** Définissez une limite mémoire/CPU appropriée sur le pod fautif afin que sa consommation de ressources
-  soit contenue à lui-même plutôt qu'au node entier, et corrigez séparément ce qui a
-  causé sa consommation anormalement élevée si ce n'est pas un comportement attendu/normal.
-- **Prévention :** Exigez des resource requests et limits sur chaque workload déployé comme politique
-  (appliquée via un admission controller/policy engine, pas juste un rappel en code review), de sorte qu'un
-  workload sans limits ne puisse tout simplement pas être déployé sur un cluster partagé.
-
-</details>
-
-### S12. Une release canary cause des erreurs intermittentes qui ne corrèlent nettement ni avec l'ancienne ni avec la nouvelle version seule {#canary-release-causes-intermittent-errors}
-- **Symptômes :** Pendant un rollout canary, des erreurs apparaissent sans impliquer clairement l'une ou l'autre version
-  individuellement — le même type de requête réussit parfois et échoue parfois, apparemment
-  selon le pod sur lequel elle est tombée.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Les versions canary (nouvelle) et stable (ancienne) tournent simultanément et ne sont
-  en fait pas compatibles entre elles à une frontière partagée — typiquement un changement de contrat
-  d'API/de schéma, ou un schéma de base de données partagé que seule l'une des deux versions attend (territoire de la [Persistence Q47](persistence-sql-postgres.md#safely-add-null-column-50), mais révélé par un canary plutôt que par un rolling update) — de sorte que le comportement précis
-  dépend de la version du pod qui a traité une requête donnée ou de la version dont l'hypothèse
-  sur l'état partagé a été violée.
-- **Exemple :**
-
-  ```java
-  // La version stable attend : record ReserveRequest(String orderId, int quantity)
-  // Le canary exige désormais un champ supplémentaire que le deserializer de la version stable rejette :
-  record ReserveRequest(String orderId, int quantity, String warehouseId) {}
-  // Le pod qui traite une requête donnée détermine si elle réussit ou échoue.
-  ```
-
-- **Résolution :** Faites un rollback du canary immédiatement (c'est exactement le mode de défaillance que les
-  déploiements canary sont conçus pour détecter avant un rollout complet), et redessinez le changement pour qu'il soit réellement
-  rétro/proactivement compatible pendant toute la durée où les deux versions doivent coexister, avant de retenter
-  le canary.
-- **Prévention :** Vérifiez explicitement la compatibilité entre la nouvelle et l'ancienne version pour chaque
-  dépendance partagée (contrats d'API, schéma de base de données, formats de message) comme check obligatoire avant tout
-  déploiement canary ou blue-green qui exige la coexistence des deux versions, même brève — ce
-  n'est pas optionnel simplement parce que la fenêtre de coexistence est courte.
-
-</details>
-
-### S13. Une panne est diagnostiquée lentement parce qu'on ne sait pas lequel des nombreux services du chemin de requête est réellement responsable {#outage-diagnosed-slowly-because-unclear}
-- **Symptômes :** Un incident visible par les utilisateurs est confirmé, mais avec une douzaine de microservices dans le
-  chemin de requête et chaque équipe ne consultant que les dashboards de son propre service, personne ne peut rapidement
-  localiser l'origine réelle de la panne.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Il n'existe aucune observabilité centralisée et corrélable entre les services — les logs
-  vivent uniquement par service sans trace ID partagé les reliant, et il n'y a pas de distributed
-  tracing pour montrer le chemin réel de la requête et où elle a échoué ou ralenti (la [Spring S15](spring-architecture.md#bug-spans-multiple-microservices-unclear) au niveau du
-  code applicatif, mais ici c'est la lacune d'infrastructure à l'échelle de la plateforme qui en est la cause).
-- **Exemple :**
-
-  ```text
-  service-a.log: 10:02:01.442 request received
-  service-b.log: 10:02:01.503 forwarded to inventory
-  # No shared trace ID -> no way to confirm these two lines even belong to the same request.
-  ```
-
-- **Résolution :** Une fois diagnostiqué par comparaison manuelle de logs entre équipes (lent, mais la seule option
-  sans tracing déjà en place), corrigez l'incident immédiat, et considérez cet incident comme le déclencheur pour
-  implémenter réellement le distributed tracing à l'échelle de la plateforme.
-- **Prévention :** Construisez la stack d'observabilité (Q34) — propagation de trace cohérente, structured
-  logging centralisé, metrics RED/USE — avant que la plateforme n'atteigne une échelle où cette
-  investigation devient routinière et coûteuse ; la rétrofiter après plusieurs de ces incidents
-  coûte bien plus cher que de l'intégrer dès une échelle plus petite et précoce.
-
-</details>
-
-### S14. Les images Docker ont grossi au point de ralentir sensiblement les exécutions du pipeline CI/CD et les déploiements {#docker-images-have-grown-large}
-- **Symptômes :** Les temps de build, de push et de pull de l'image Docker de l'application ont augmenté
-  régulièrement, ajoutant de vraies minutes à chaque exécution CI et à chaque déploiement.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Vérifiez si l'image finale inclut la toolchain de build complète (un JDK plus
-  le cache de dépendances Maven, `node_modules` avec les devDependencies, des compilateurs) plutôt que seulement
-  l'artefact runtime — une cause courante est un Dockerfile single-stage qui build et exécute dans la même
-  image, transportant le poids du build jusque dans l'artefact livré.
-- **Exemple :**
-
-  ```bash
-  $ docker images | grep myapp
-  myapp   latest   1.8GB   <- includes the full JDK, Maven cache, and devDependencies
-  ```
-
-- **Résolution :** Passez à un build multi-stage (Q16) — build dans un stage avec la toolchain complète, puis
-  copie de l'artefact final seul dans une image de base runtime minimale, réduisant considérablement la taille de l'image
-  finale sans changer les capacités propres du processus de build.
-- **Prévention :** Faites des Dockerfiles des nouveaux services un pattern multi-stage par défaut dès le départ, et
-  suivez la taille de l'image comme une metric en CI (échec ou avertissement sur une augmentation inattendue importante)
-  de la même façon qu'on pourrait suivre le temps de build ou la taille du bundle.
-
-</details>
-
-### S15. Après le rollback d'un déploiement blue-green, l'application échoue toujours, car le schéma de base de données qu'elle attend ne correspond pas à ce qui tourne réellement {#after-blue-green-deployment-rolled}
-- **Symptômes :** Un rollback vers la version applicative précédente (blue) est censé corriger instantanément
-  un problème trouvé dans la nouvelle version (green), mais la version restaurée échoue maintenant contre la
-  base de données, qui avait déjà été migrée pour les exigences de schéma de la version green.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** L'étape de migration du déploiement n'a pas été conçue en pensant au rollback — la migration
-  de schéma de la nouvelle version a été appliquée et n'est pas rétrocompatible avec les attentes de l'ancienne version, donc « rollback l'application » seul ne restaure pas
-  un état pleinement fonctionnel, puisque la base de données est toujours dans le nouveau schéma.
-- **Exemple :**
-
-  ```sql
-  -- Appliqué pour green, pas sûr pour blue, qui lit/écrit encore cette colonne :
-  ALTER TABLE orders DROP COLUMN legacy_status;
-  ```
-
-- **Résolution :** Soit faire aussi un rollback de la migration de base de données (risqué et pas toujours possible si
-  des données ont été écrites entre-temps dans la forme du nouveau schéma), soit — l'approche la plus sûre —
-  redessiner la migration pour qu'elle soit additive et rétrocompatible dès le départ (pattern de la [Persistence Q47](persistence-sql-postgres.md#safely-add-null-column-50)), afin que l'ancienne version de l'application continue de fonctionner correctement contre le schéma
-  déjà migré sans nécessiter de rollback au niveau de la base de données.
-- **Prévention :** Traitez « cette migration est-elle sûre pour que la version applicative précédente continue de
-  tourner dessus, en cas de rollback » comme une question obligatoire pour toute migration livrée
-  avec un déploiement blue-green ou canary — une stratégie de déploiement qui suppose un rollback instantané ne le
-  délivre réellement que si chaque changement de schéma qui l'accompagne a été conçu de la même
-  façon.
-
-</details>
-
-### S16. Une bascule de load balancer pendant un cutover blue-green coupe brutalement les connexions client de longue durée {#load-balancer-switch-during-blue}
-- **Symptômes :** Des clients avec des connexions longues ou sticky (sessions WebSocket, requêtes de long-polling,
-  connexions épinglées à un backend précis par session affinity) sont brutalement
-  déconnectés au moment exact où le trafic est basculé de blue à green, alors que le
-  cutover était par ailleurs « instantané ».
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Le cutover a correctement redirigé les nouvelles connexions, mais n'a pas tenu compte des connexions
-  *existantes* de longue durée encore attachées à l'ancien environnement (blue) — une bascule instantanée
-  du trafic au niveau du load balancer ne draine pas proprement des connexions censées persister des minutes ou des heures,
-  elle cesse simplement de router vers blue immédiatement, ce qui les tue de fait.
-- **Exemple :**
-
-  ```text
-  # Au cutover, le load balancer cesse immédiatement de router vers blue — un client WebSocket
-  # en pleine session sur blue reçoit un connection reset brutal, pas une frame de fermeture propre.
-  ```
-
-- **Résolution :** Pour les connexions déjà en cours, implémentez une période de connection-drain
-  — gardez l'environnement blue actif et joignable pour les connexions existantes pendant une fenêtre bornée
-  après le cutover (les nouvelles connexions vont immédiatement vers green, les existantes sur blue peuvent
-  se terminer ou se reconnecter proprement à green à leur rythme) plutôt qu'un cutover brutal et
-  instantané pour chaque connexion quel que soit son cycle de vie.
-- **Prévention :** Prenez explicitement en compte les types de connexions de longue durée/stateful comme une exigence distincte
-  lors de la conception d'une stratégie de déploiement blue-green (ou de toute bascule de trafic) — une
-  stratégie qui ne considère que le trafic requête/réponse de courte durée cassera systématiquement
-  cette classe de clients, et elle doit être une partie nommée de la conception, pas un cas limite découvert
-  en production.
-
-</details>
-
-### S17. La latence pique toutes les quelques secondes et le p99 vaut 10x la médiane, pourtant l'usage CPU semble faible et il n'y a aucune erreur {#latency-spikes-every-few-seconds}
-- **Symptômes :** Le temps de réponse p99 d'une API est de 2 s alors que la médiane est de 80 ms, selon un schéma régulier en dents de scie. Le graphe CPU
-  du pod est bien en dessous de la limite (~40 %), la mémoire est correcte, pas de restarts, pas de logs d'erreur. Ajouter des replicas n'aide que très peu.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** L'usage CPU moyen masque le **CFS throttling**. Une *limite* CPU (disons `500m`) est appliquée par périodes de 100 ms :
-  un processus multi-threadé (threads de GC de la JVM, une rafale de requêtes) peut consommer son quota de 50 ms dans les 20 premières ms de la
-  période et est alors *gelé* pour le reste de celle-ci — les requêtes se bloquent alors que la moyenne sur 1 minute paraît faible. Regardez
-  `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total` (ou `nr_throttled` dans
-  `/sys/fs/cgroup/cpu.stat`) : un ratio de quelques pourcents à des dizaines de pourcents le confirme, et les pics de latence s'alignent sur les périodes throttlées (Q20).
+- **Diagnostic :** **throttling CPU**. Une limite CPU s'applique par tranche de 100 ms : avec `500m`, l'application peut utiliser 50 ms de CPU, les brûle en 20 ms avec beaucoup de threads, puis attend, gelée. La moyenne le cache. Vérifier `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`, ou `nr_throttled` dans `/sys/fs/cgroup/cpu.stat`.
 - **Exemple :**
 
   ```yaml
   resources:
     requests: { cpu: "250m", memory: "512Mi" }
-    limits:   { cpu: "500m", memory: "512Mi" }   # limite CPU serrée sur une JVM multi-threadée à charge irrégulière
+    limits:   { cpu: "500m", memory: "512Mi" }
   ```
 
-- **Résolution :** Augmentez ou supprimez la *limite* CPU tout en gardant une *request* réaliste (beaucoup d'équipes définissent des requests CPU mais pas de limites CPU, puisque le CPU est
-  compressible et que les requests garantissent déjà une part équitable ; les limites mémoire restent). Ajustez le runtime au container (JVM `-XX:ActiveProcessorCount`, tailles de thread pool
-  alignées sur les cœurs réellement accordés). Vérifiez que le ratio de throttling tombe près de 0 et que le p99 converge vers la médiane sous la même charge.
-- **Prévention :** Dashboard et alerte sur le ratio de throttling, pas seulement sur l'utilisation ; load test avec les réglages de ressources
-  de production ; faire de « définir les requests à partir de mesures, être prudent avec les limites CPU » un défaut de la plateforme.
+- **Résolution :** relever ou retirer la limite CPU en gardant une request réaliste (garder les limites mémoire) ; adapter les pools de threads JVM aux cœurs (`-XX:ActiveProcessorCount`). Vérifier que le throttling est proche de 0.
+- **Prévention :** alerter sur le taux de throttling ; tester en charge avec les réglages de production.
 
 </details>
 
-### S18. Un nouveau déploiement est bloqué en `ImagePullBackOff` / `ErrImagePull` et le rollout ne se termine jamais {#new-deployment-stuck-imagepullbackoff-errimagepull}
-- **Symptômes :** Après une release, les nouveaux pods restent en `ImagePullBackOff` tandis que les anciens continuent de servir (le rolling
-  update se bloque, ce qui est la partie sûre). `kubectl rollout status` expire ; le pipeline rapporte un succès parce que le manifest a été appliqué.
+### S19. Des appels vers des hôtes externes prennent parfois exactement 5 secondes, seulement dans le cluster {#calls-external-hosts-take-5}
+- **Symptômes :** délais aléatoires de 5 s ou « unknown host » ; 50 ms depuis un ordinateur.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** `kubectl describe pod` — les Events disent exactement pourquoi. Causes typiques : un **mauvais tag ou un tag jamais poussé**
-  (le pipeline a déployé avant la fin du push, ou une faute de frappe), un registry privé avec des **`imagePullSecrets` manquants/expirés** (`pull access denied`, `401`), un node qui ne peut pas joindre le registry
-  (network policy, firewall d'egress, DNS), une **limite de débit** du registry (`toomanyrequests` de Docker Hub pour des pulls anonymes depuis de nombreux nodes), ou une incohérence
-  d'architecture (une image `arm64` sur des nodes `amd64` : `no matching manifest`). Essayez `docker pull` depuis un node/pod de debug avec les mêmes credentials.
+- **Diagnostic :** le DNS. Avec `ndots:5`, un nom de moins de 5 points est d'abord essayé avec chaque suffixe du cluster : une résolution devient plusieurs requêtes. Un paquet perdu ou un CoreDNS surchargé donne un **timeout de 5 s du résolveur** (les anciens noyaux perdent aussi des paquets DNS UDP sous charge). Tester avec `time nslookup` dans le Pod et lire les métriques CoreDNS.
 - **Exemple :**
 
   ```text
-  Warning  Failed  kubelet  Failed to pull image "registry.example.com/orders:1.4.2":
-           rpc error: code = Unknown desc = failed to resolve reference: pull access denied, ... 401 Unauthorized
-  ```
-
-- **Résolution :** Corrigez la cause précise — poussez le tag manquant, rafraîchissez le pull secret (`kubectl create secret docker-registry ...` et référencez-le dans le
-  ServiceAccount), autorisez l'egress, mirrorez les images de base vers votre propre registry, ou publiez un manifest multi-arch. Les pods réessaient ensuite automatiquement avec backoff ; sinon,
-  `kubectl rollout restart`. Vérifiez avec `kubectl rollout status` qui atteint le succès et tous les pods `Ready`.
-- **Prévention :** Déployez par digest/tag SHA immuable uniquement après le succès de l'étape de push ; faites **attendre `rollout status`** au pipeline et faites-le échouer (et rollback) sur
-  timeout avec `progressDeadlineSeconds` ; pullez via un registry mirror de cache ; renouvelez les credentials du registry par automatisation et alertez sur leur expiration.
-
-</details>
-
-### S19. Les appels vers des hôtes externes prennent ~5 secondes par intermittence, et les appels service-à-service sont lents, mais uniquement à l'intérieur du cluster {#calls-external-hosts-take-5}
-- **Symptômes :** Une application qui appelle `api.partner.com` subit des délais aléatoires de 5 secondes ou des erreurs « unknown host » sous charge ; le même
-  appel depuis un laptop prend 50 ms. Les dashboards de latence montrent une longue traîne avec un chiffre rond suspect : 5 s (parfois 2,5 s ou 10 s).
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Chronométrez le DNS séparément : `kubectl exec ... -- time nslookup api.partner.com` et consultez les logs, le CPU et les metrics de requêtes/latence des pods CoreDNS. Deux causes fréquentes :
-  **`ndots:5`** — dans le `/etc/resolv.conf` d'un pod, un nom avec moins de 5 points est d'abord essayé avec chaque suffixe de recherche
-  (`api.partner.com.default.svc.cluster.local`, `...svc.cluster.local`, `...cluster.local`) avant le vrai nom, multipliant
-  les requêtes DNS (et les réponses `NXDOMAIN`) par résolution, et un CoreDNS surchargé ou un paquet UDP perdu en fait un **timeout de 5 s** (l'intervalle de retry par défaut du
-  resolver) ; et la race conntrack sur le DNS UDP dans les anciens kernels, qui perd des paquets sous charge. Les applications qui ne mettent pas le DNS en cache, ou qui créent une nouvelle connexion par requête, aggravent beaucoup cela.
-- **Exemple :**
-
-  ```text
-  # /etc/resolv.conf à l'intérieur du pod
+  # /etc/resolv.conf dans le Pod
   search default.svc.cluster.local svc.cluster.local cluster.local
   options ndots:5
-  # résolution de "api.partner.com" (2 points) -> 4 requêtes, dont 3 NXDOMAIN, avant la réponse finale
   ```
 
-- **Résolution :** Utilisez des noms pleinement qualifiés avec un point final (`api.partner.com.`) ou abaissez `ndots` via `dnsConfig` pour les pods qui appellent surtout
-  des hôtes externes ; réutilisez les connexions (keep-alive, connection pools) pour que les résolutions soient rares ; scalez CoreDNS et déployez **NodeLocal DNSCache** pour
-  réduire la latence et éviter le chemin conntrack ; donnez à la JVM/au client HTTP des TTL DNS raisonnables. Vérifiez en comparant le nombre de requêtes DNS et le p99 des
-  appels externes avant et après.
-- **Prévention :** Surveillez la latence et le taux d'erreur de CoreDNS, load test avec des appels externes réalistes, et gardez « DNS » sur la checklist d'incident —
-  « c'est toujours le DNS » est une blague parce que c'est fréquemment vrai.
+- **Résolution :** ajouter un point final (`api.partner.com.`) ou baisser `ndots`, réutiliser les connexions, ajouter des réplicas CoreDNS, ajouter NodeLocal DNSCache.
+- **Prévention :** surveiller latence et erreurs de CoreDNS ; garder le DNS sur la checklist d'incident.
 
 </details>
 
-### S20. Les utilisateurs reçoivent soudain des avertissements de sécurité du navigateur et les clients d'API échouent avec `x509: certificate has expired` {#users-suddenly-get-browser-security}
-- **Symptômes :** À 02:14 un samedi, le site affiche `NET::ERR_CERT_DATE_INVALID`, les intégrations partenaires échouent leurs handshakes TLS,
-  et les services internes qui s'appellent en mTLS se mettent à échouer. Aucun déploiement n'a eu lieu ; tout fonctionnait vendredi.
+### S21. Une mise à niveau du cluster reste bloquée car un nœud ne se vide pas {#cluster-upgrade-hangs-hours-because}
+- **Symptômes :** `Cannot evict pod as it would violate the pod's disruption budget`, répété pendant des heures.
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Vérifiez le certificat réellement servi, pas celui que vous croyez configuré :
-  `echo | openssl s_client -connect host:443 -servername host 2>/dev/null | openssl x509 -noout -dates -issuer -subject`. Puis trouvez
-  *pourquoi* le renouvellement n'a pas eu lieu : un `Certificate`/`Order`/`Challenge` cert-manager bloqué en échec (un challenge HTTP-01 bloqué par une nouvelle redirection ou
-  règle de firewall, des credentials DNS-01 expirés, une limite de débit ACME), un certificat géré manuellement que personne n'avait dans un calendrier, un cert renouvelé émis mais **non rechargé** par le proxy/la JVM
-  qui l'avait chargé au démarrage, ou une CA interne / un certificat intermédiaire expiré.
-- **Exemple :**
-
-  ```bash
-  kubectl get certificate,certificaterequest,order,challenge -A       # état de cert-manager
-  kubectl describe challenge <name>                                     # "Waiting for HTTP-01 challenge propagation: 404"
-  ```
-
-- **Résolution :** Rétablissez d'abord le service — forcez le renouvellement (`cmctl renew`) ou installez manuellement un nouveau certificat et rechargez les serveurs/l'ingress — puis corrigez la cause racine (le
-  chemin du challenge, les credentials, ou le rechargement). Vérifiez en relançant le check `openssl s_client` sur chaque endpoint (et depuis un
-  point de vue externe) et en confirmant la nouvelle date d'expiration.
-- **Prévention :** Automatisez l'émission et le renouvellement (cert-manager/ACME), **alertez bien avant l'expiration** — 30, 14 et 7 jours —
-  avec une sonde externe ou des metrics `x509_certificate_expires`, inventoriez tous les certs (y compris les CA internes, les certificats clients
-  et ceux embarqués dans des appliances), assurez-vous que les processus rechargent les certificats à chaud, et répétez le renouvellement en staging.
-
-</details>
-
-### S21. Une mise à jour de cluster bloque pendant des heures parce qu'un node refuse de se drainer {#cluster-upgrade-hangs-hours-because}
-- **Symptômes :** Pendant une mise à jour de node pool, `kubectl drain` reste sur `Cannot evict pod as it would violate the pod's disruption budget`
-  et se répète indéfiniment. Le rollout du cluster managé expire après la limite du provider, laissant des nodes en versions mixtes.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Listez les budgets bloquants : `kubectl get pdb -A` — cherchez `ALLOWED DISRUPTIONS = 0`. Les raisons habituelles sont
-  un PDB avec `minAvailable` égal au nombre de replicas (ou `100%`), un Deployment à **un seul replica** avec un PDB `minAvailable: 1`,
-  des pods déjà en mauvaise santé (un pod en `CrashLoopBackOff` compte contre la disponibilité), ou un `StatefulSet` dont le pod ne peut pas être rescheduled parce que son
-  volume est lié à une zone sans capacité. Vérifiez aussi les pods sans controller (pods « nus ») et le stockage local, que `drain` refuse sans flags (Q24).
+- **Diagnostic :** `kubectl get pdb -A` et chercher `ALLOWED DISRUPTIONS 0` : `minAvailable` égal au nombre de replicas, un seul replica avec `minAvailable: 1`, des Pods déjà en mauvaise santé, un volume lié à une zone pleine, ou des Pods sans contrôleur.
 - **Exemple :**
 
   ```yaml
-  apiVersion: policy/v1
-  kind: PodDisruptionBudget
-  metadata: { name: reports }
   spec:
-    minAvailable: 1          # le Deployment a replicas: 1 -> aucune éviction n'est jamais autorisée
+    minAvailable: 1          # avec replicas: 1, aucune éviction n'est jamais permise
     selector: { matchLabels: { app: reports } }
   ```
 
-- **Résolution :** Débloquez la mise à jour en scalant le service à au moins 2 replicas (ou en assouplissant temporairement le PDB), en corrigeant les
-  pods en mauvaise santé, puis en drainant à nouveau ; en dernier recours, supprimez délibérément le pod, en acceptant une brève interruption pour ce service. Vérifiez que `ALLOWED DISRUPTIONS >= 1` pour
-  chaque PDB et que le node se draine en quelques minutes.
-- **Prévention :** Utilisez `maxUnavailable: 1` (ou un pourcentage) plutôt qu'un `minAvailable` fixe, exigez
-  replicas ≥ 2 pour tout ce qui a un PDB, ajoutez un policy check (Kyverno/OPA) rejetant les PDB qui rendent l'éviction impossible, mettez à jour d'abord sur un cluster de staging
-  avec les mêmes workloads, et planifiez les mises à jour avec la capacité de surge-node pour rescheduler les pods.
+- **Résolution :** passer à 2 replicas ou assouplir le PDB, réparer les Pods malades, relancer le drain. Dernier recours : supprimer le Pod et accepter une courte coupure.
+- **Prévention :** préférer `maxUnavailable: 1`, au moins 2 replicas, une politique qui refuse les PDB impossibles, mettre à niveau le staging d'abord.
 
 </details>
 
-### S22. Le téléphone d'astreinte sonne des dizaines de fois par nuit pour des alertes qui se résolvent d'elles-mêmes {#call-phone-rings-dozens-times}
-- **Symptômes :** Une alerte « CPU > 80 % pendant 1 minute » se déclenche et se résout 30 fois par nuit ; une autre page dès qu'une seule
-  requête échoue. L'ingénieur d'astreinte a commencé à mettre le canal en sourdine, et la semaine dernière un vrai incident est resté sans accusé de réception pendant 25 minutes.
+### Livraisons, secrets et exploitation
 
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+### S12. Un canary provoque des erreurs aléatoires qu'aucune des deux versions n'explique seule {#canary-release-causes-intermittent-errors}
+- **Symptômes :** la même requête réussit parfois, échoue parfois, selon le Pod.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Passez en revue l'historique des alertes : mesurez combien d'alertes étaient *actionnables* (quelqu'un a fait quelque chose) par rapport à combien se sont résolues seules.
-  Le flapping vient de seuils statiques sur des signaux bruités (CPU, erreur isolée), de fenêtres d'évaluation plus courtes que la variance naturelle du signal, d'alertes sur des **causes** au lieu de
-  **symptômes visibles par l'utilisateur** (un CPU élevé n'est pas une panne), de durées `for:` manquantes, et d'alertes qui couvrent
-  la même défaillance plusieurs fois (le pod, le node, le service et l'endpoint paginent tous pour un seul incident).
+- **Diagnostic :** l'ancienne et la nouvelle version ne sont pas compatibles sur quelque chose de partagé : contrat d'API, format de message ou schéma.
+- **Exemple :**
+
+  ```java
+  // la nouvelle version exige un champ que les anciens clients n'envoient pas
+  record ReserveRequest(String orderId, int quantity, String warehouseId) {}
+  ```
+
+- **Résolution :** abandonner le canary ; rendre le changement compatible dans les deux sens, puis réessayer.
+- **Prévention :** vérifier la compatibilité avant toute livraison canary ou blue-green.
+
+</details>
+
+### S16. Une bascule blue-green coupe les connexions longues {#load-balancer-switch-during-blue}
+- **Symptômes :** les clients WebSocket et long-polling sont déconnectés au moment de la bascule.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** les nouvelles connexions vont vers green, mais celles ouvertes sur blue sont coupées au lieu d'être vidées.
+- **Exemple :**
+
+  ```text
+  bascule -> blue supprimé aussitôt -> les clients WebSocket subissent un reset brutal, sans trame de fermeture
+  ```
+
+- **Résolution :** **connection draining** : les nouvelles connexions vont vers green, blue reste un moment et ferme proprement les siennes pour que les clients se reconnectent.
+- **Prévention :** traiter les connexions longues comme une exigence de la stratégie de livraison.
+
+</details>
+
+### S9. Le mot de passe de base d'un Secret Kubernetes est collé dans un chat {#database-credentials-kubernetes-secret-end}
+- **Symptômes :** quelqu'un partage la sortie de `kubectl get secret -o yaml`, en la croyant protégée.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** le base64 n'est pas du chiffrement (Q39).
+- **Exemple :**
+
+  ```bash
+  kubectl get secret db-creds -o jsonpath='{.data.password}' | base64 -d
+  ```
+
+- **Résolution :** changer le mot de passe tout de suite ([Spring S10](spring-architecture.md#secrets-scanner-security-review-flags)), puis supprimer le message.
+- **Prévention :** former l'équipe, chiffrer au repos, limiter qui peut lire les Secrets.
+
+</details>
+
+### S6. Les requêtes d'un seul client ralentissent l'API pour tous {#single-client-excessive-request-volume}
+- **Symptômes :** latence et erreurs montent ; une clé d'API envoie l'essentiel du trafic.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** pas de **rate limiting** ([API REST Q19](rest-api.md#http-caching-rate-limiting-api)) : un client abusif ou bogué (qui réessaie sans pause) prend tous les threads et connexions.
+- **Exemple :**
+
+  ```text
+  api-key-a7f3: 480 000 requêtes/heure
+  api-key-b2e1:   1 200 requêtes/heure
+  ```
+
+- **Résolution :** limiter par client maintenant, puis aider ce client à corriger ses réessais.
+- **Prévention :** des limites de débit dès la première version.
+
+</details>
+
+### S13. Une panne met des heures à être localisée parmi de nombreux services {#outage-diagnosed-slowly-because-unclear}
+- **Symptômes :** chaque équipe regarde son tableau de bord ; personne ne voit où la requête échoue.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** pas de **trace id** commun ni de tracing distribué ([Spring S15](spring-architecture.md#bug-spans-multiple-microservices-unclear)).
+- **Exemple :**
+
+  ```text
+  service-a.log: 10:02:01.442 request received
+  service-b.log: 10:02:01.503 forwarded to inventory     # la même requête ? impossible à dire
+  ```
+
+- **Résolution :** cette fois, comparer les logs à la main, puis ajouter le tracing partout.
+- **Prévention :** propagation des traces, logs structurés centralisés et métriques standard dès le départ ([Observabilité Q15](observability.md#design-observability-stack-new-microservices)).
+
+</details>
+
+### S22. Le téléphone d'astreinte sonne toute la nuit pour des alertes qui se résolvent seules {#call-phone-rings-dozens-times}
+- **Symptômes :** « CPU > 80 % » se déclenche 30 fois par nuit ; on coupe le son du canal ; un vrai incident a attendu 25 minutes.
+
+> 🧠 **À essayer d'abord :** trois hypothèses et comment vérifier chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** compter combien d'alertes ont demandé une action. Le bruit vient d'alertes sur des causes plutôt que sur les symptômes utilisateurs, de fenêtres trop courtes, de l'absence de `for:`, et de nombreuses alertes pour une seule panne.
 - **Exemple :**
 
   ```yaml
-  # Bruyant : page sur le moindre pic de CPU, que les utilisateurs soient affectés ou non.
-  - alert: HighCPU
+  - alert: HighCPU        # réveille même quand aucun utilisateur n'est touché
     expr: avg(rate(container_cpu_usage_seconds_total[1m])) > 0.8
     for: 1m
   ```
 
-- **Résolution :** Remplacez les alertes basées sur les causes par des alertes **basées sur les symptômes et les SLO** (Q35) : paginez sur un burn rapide de l'error budget, par ex. un ratio de `5xx`
-  au-dessus du seuil sur des fenêtres de 5 minutes *et* 1 heure, et routez tout le reste vers des tickets ou des dashboards. Ajoutez des durées `for:`, de l'agrégation, du regroupement et de l'inhibition
-  (une alerte node-down supprime ses alertes de pods), et supprimez les alertes sur lesquelles personne n'agit. Vérifiez en mesurant les pages par shift d'astreinte et la part de celles qui étaient actionnables : l'objectif est que
-  chaque page exige une décision humaine et renvoie vers un runbook.
-- **Prévention :** Passez en revue la qualité des alertes à chaque postmortem et à chaque passation d'astreinte, exigez un lien vers un runbook et un propriétaire pour chaque
-  alerte qui page, gardez une cible de « pages par shift », et traitez la fatigue d'alerte comme un risque de fiabilité en soi.
+- **Résolution :** alerter sur les symptômes et la **consommation du budget d'erreur** ([Observabilité Q14](observability.md#slos-error-budgets-drive-release)), grouper et inhiber les alertes liées, supprimer celles sur lesquelles personne n'agit.
+- **Prévention :** un runbook et un responsable par alerte ; revoir la qualité des alertes après chaque semaine d'astreinte.
 
 </details>
 
-## 🗣️ Questions posées en entretien
+## 🗣️ Questions posées en entretien {#reported}
 
-Questions rapportées d'entretiens réels, regroupées par sujet. Chacune a une courte réponse type : approfondissez avec les questions et scénarios détaillés ci-dessus, et dites la réponse à voix haute.
+Des questions rapportées d'entretiens réels, avec de courtes réponses modèles. Dites chaque réponse à voix haute.
 
 ### Dépannage
 
-#### R1. Comment déboguer une erreur 404 Not Found ? {#debug-404-found-error}
-**Réponse :** 404 = route/ressource introuvable. Vérifier l'URL, la méthode et le chemin (casse, slash final, base path/context path), la version du service déployé, la règle de routage et de réécriture de la gateway/ingress, le DNS vers le bon service, et si la ressource existe vraiment (ou mauvais ID). Tester directement le service (en contournant la gateway) pour localiser la couche, puis lire les access logs à cet endroit.
+#### R1. Comment déboguez-vous une erreur 404 Not Found ? {#debug-404-found-error}
+**Réponse :** 404 = route ou ressource introuvable. Vérifiez l'URL et la méthode (orthographe, casse, slash final, chemin de base), la version déployée, les règles de routage et de réécriture de l'Ingress ou de la gateway, le DNS, et l'existence de l'objet (mauvais id ?). Appelez le service directement, sans la gateway, pour trouver la couche ; puis lisez ses logs d'accès.
 
-### Scénarios de production (ouverts)
+### Scénarios de production ouverts
 
-#### R2. Un déploiement a réussi, mais le trafic va toujours vers l'ancienne version. Expliquez exactement par où vous commencez. {#deployment-succeeded-but-traffic-going}
-**Réponse :** Suivre le chemin de l'utilisateur vers l'intérieur : cache DNS/CDN, cible du load balancer/ingress, **sélecteur et labels du Service** (correspondent-ils encore aux anciens pods ?), état du rollout (`kubectl rollout status`), image réellement exécutée (`describe pod`), readiness des nouveaux pods, poids blue-green/canary ou feature flag bloqué, sessions sticky, cache client/navigateur. `kubectl get endpoints` montre où va réellement le trafic.
+#### R2. Un déploiement a réussi mais les utilisateurs voient toujours l'ancienne version. Par où commencez-vous ? {#deployment-succeeded-but-traffic-going}
+**Réponse :** suivez la requête depuis l'utilisateur : cache du navigateur et du CDN, DNS, cible du load balancer, **selector et labels du Service** (`kubectl get endpoints` montre où va vraiment le trafic), état du rollout, image réellement exécutée (`describe pod`), readiness des nouveaux Pods, poids blue-green ou canary, un feature flag, sessions collantes.
 
-#### R3. Une application Kubernetes est saine d'après `kubectl get pods`, mais les utilisateurs signalent des erreurs 504. Décrivez votre démarche. {#kubernetes-app-healthy-per-kubectl}
-**Réponse :** `Running` signifie seulement que le conteneur a démarré.
+#### R3. Les Pods paraissent sains mais les utilisateurs ont des 504. Que faites-vous ? {#kubernetes-app-healthy-per-kubectl}
+**Réponse :** `Running` veut seulement dire que le processus tourne. Vérifiez readiness et endpoints, le timeout de l'Ingress face au temps de réponse réel, traces et logs des étapes lentes, le throttling CPU, des pools de connexions ou de threads épuisés, une base ou dépendance lente, le retard de l'autoscaling, DNS et NetworkPolicies. Appelez le service avec `curl` depuis l'intérieur du cluster pour isoler la couche.
 
-Vérifier la readiness probe et les endpoints, les timeouts ingress/ALB comparés au temps de réponse de l'appli, la latence amont dans les logs et traces, le throttling de ressources (limites CPU), l'épuisement des pools de connexions/threads, une dépendance lente (BD/aval), le retard de l'HPA, le DNS (CoreDNS) et les network policies.
+#### R4. Votre facture AWS a triplé en une nuit sans déploiement. Que faites-vous ? {#aws-bill-spiked-3x-overnight}
+**Réponse :** 1) Cost Explorer groupé par service, compte, région et type d'usage. 2) Descendre aux ressources : NAT gateway et transfert de données, requêtes S3, autoscaling emballé, machines oubliées, logs. 3) CloudTrail : qui a créé quoi ; suspecter des identifiants volés (minage de cryptomonnaie). 4) Stopper la dépense et changer les clés. 5) Ajouter budgets, alertes d'anomalie et tags.
 
-Reproduire avec `curl` depuis le cluster pour isoler la couche.
+#### R5. Le pipeline prend 40 minutes ; ramenez-le sous 10 sans plus de matériel. {#ci-cd-pipeline-takes-40}
+**Réponse :** mesurer d'abord chaque étape. Puis mettre en cache dépendances et couches Docker, paralléliser jobs indépendants et lots de tests, ne lancer que les modules touchés, échouer vite, alléger les images, déplacer les longs tests de bout en bout après la fusion ou la nuit, et supprimer les étapes inutiles.
 
-#### R4. Votre facture AWS a triplé en une nuit. Aucun déploiement. Quelle est votre réponse étape par étape ? {#aws-bill-spiked-3x-overnight}
-**Réponse :** 1) Cost Explorer groupé par service/compte/région/type d'usage pour situer le pic. 2) Détailler par tag/ressource (trafic NAT gateway, transferts de données, requêtes S3, autoscaling emballé, instances oubliées, logs CloudWatch). 3) CloudTrail pour savoir qui a créé quoi ; chercher des identifiants compromis (minage de crypto). 4) Stopper l'hémorragie (réduire, supprimer, faire tourner les clés). 5) Ajouter budgets, détection d'anomalies et tagging pour prévenir.
+#### R6. L'exploitation dit que tout est stable, les développeurs disent que c'est lent, les tableaux de bord sont verts. Qui croire ? {#sre-says-infra-stable-dev}
+**Réponse :** les utilisateurs. Les tableaux de bord mesurent la mauvaise chose. Regardez le p95/p99 vu par les utilisateurs, le real-user monitoring, un test de bout en bout scripté, la saturation, les dépendances et la trace d'une requête lente. Puis alertez sur ce que ressentent les utilisateurs, pour que « vert » veuille dire « sain ».
 
-#### R5. Le pipeline CI/CD dure plus de 40 minutes. Le CTO veut moins de 10 sans matériel supplémentaire. Que optimisez-vous ? {#ci-cd-pipeline-takes-40}
-**Réponse :** Mesurer d'abord par étape. Puis : caches (dépendances, couches Docker, cache de build), paralléliser les jobs indépendants et les shards de tests, n'exécuter que modules/tests impactés, échouer vite (lint/unitaires d'abord), images Docker légères et builds multi-étapes, sortir e2e/intégration lents du chemin critique (nightly ou post-merge), supprimer les étapes redondantes, builds incrémentaux.
+#### R7. `terraform apply` échoue à cause d'un drift sur une infrastructure critique en service. {#terraform-apply-failing-due-drift}
+**Réponse :** ne pas appliquer à l'aveugle. Lire `terraform plan`, décider quel côté a raison, puis mettre le code à jour, réparer le state avec `import` ou `state mv`, ou annuler prudemment le changement manuel. Sauvegarder le state, répéter sur une copie, éviter `-target` sauf dernier recours, protéger avec `prevent_destroy`, et contrôler le drift en CI (Q56).
 
-#### R6. Un SRE dit que l'infra est stable, l'équipe dev dit que le système est lent, et le monitoring est tout VERT. Qui croyez-vous, et que vérifiez-vous d'abord ? {#sre-says-infra-stable-dev}
-**Réponse :** Croire les utilisateurs : les dashboards mesurent la mauvaise chose. Vérifier ce que le monitoring ne couvre *pas* : percentiles de latence côté utilisateur (p95/p99, pas moyennes), real-user monitoring, un check synthétique de bout en bout, signaux de saturation, latence des dépendances, et traçage d'une requête lente. Combler l'écart (alerting basé sur les SLO) pour que vert veuille dire sain.
+#### R8. Votre script de rollback échoue pendant une panne, à 5 minutes de la rupture du SLA. {#rollback-script-fails-during-production}
+**Réponse :** choisir le retour sûr le plus rapide. Déclarer l'incident et répartir les rôles, puis : `kubectl rollout undo` ou redéployer la dernière bonne image, basculer un feature flag ou le trafic, faire un failover, ou offrir un service réduit. Communiquer. Ensuite, réparer le script et répéter les rollbacks.
 
-#### R7. `terraform apply` échoue à cause d'une dérive, mais l'infra est en service et critique. Comment corriger sans interruption ? {#terraform-apply-failing-due-drift}
-**Réponse :** Ne pas appliquer à l'aveugle.
+#### R9. Une mise à niveau du cluster a réussi en staging mais cassé le DNS en production. {#kubernetes-cluster-upgrade-staging-but}
+**Réponse :** rétablir d'abord : `kubectl rollout undo deploy/coredns -n kube-system` ou restaurer son ConfigMap, puis tester le DNS depuis un Pod. Ensuite chercher la différence staging/production (versions des add-ons, Corefile personnalisé, NetworkPolicy, nœuds). La prochaine fois, mettre à niveau avec de nouveaux node pools et répéter sur un cluster semblable à la production.
 
-Lancer `terraform plan`/`refresh` pour voir la dérive, décider de la source de vérité, puis soit **mettre à jour le code** pour refléter la réalité, soit `terraform import`/`state mv` pour réconcilier l'état, soit annuler la modification manuelle de façon contrôlée.
-
-Tester sur une copie hors production, utiliser `-target` avec parcimonie, protéger les ressources critiques (`prevent_destroy`/lifecycle), sauvegarder le state, et ajouter la détection de dérive en CI.
-
-#### R8. Votre script de rollback échoue pendant une panne en production et il reste 5 minutes avant la violation du SLA. Décrivez votre décision. {#rollback-script-fails-during-production}
-**Réponse :** S'arrêter et raisonner en récupération sûre la plus rapide.
-
-Déclarer l'incident et attribuer les rôles, puis choisir la meilleure mitigation suivante : rollback manuel vers l'image/ReplicaSet précédent (`kubectl rollout undo`/redéployer la dernière version saine), basculer le feature flag ou le trafic, monter en charge ou basculer en failover, ou activer un mode dégradé.
-
-Communiquer l'état, puis chercher la cause du script cassé et faire du rollback une routine testée.
-
-#### R9. Un secret a été commité par erreur sur GitHub et déjà cloné. Quelles sont vos prochaines étapes exactes ? {#secret-was-accidentally-committed-github}
-**Réponse :** Révoquer et faire tourner le secret d'abord, auditer l'usage, nettoyer l'historique, ajouter scan de secrets/push protection et passer à un gestionnaire de secrets. Étapes complètes dans [Sécurité](security.md).
-
-#### R10. Une mise à niveau du cluster Kubernetes fonctionne en staging mais corrompt le DNS (CoreDNS) en production. Comment corriger et rétablir le service ? {#kubernetes-cluster-upgrade-staging-but}
-**Réponse :** Rétablir d'abord : revenir à la dernière version saine de la config/du déploiement CoreDNS (`kubectl rollout undo deploy/coredns -n kube-system`) ou restaurer la ConfigMap, vérifier pods/logs et tests DNS via `kubectl exec`, et en palliatif utiliser un cache DNS local au nœud ou des IP directes.
-
-Puis trouver la différence staging/prod (versions d'add-ons, Corefile personnalisé, network policy, node pool). Utiliser des node pools blue-green et répéter les mises à niveau sur un cluster proche de la production.
-
-#### R11. Racontez un cas réel où VOUS avez introduit une panne dans l'infrastructure. Que s'est-il passé, qu'avez-vous appris, qu'est-ce qui a changé ensuite ? {#real-scenario-introduced-failure-infrastructure}
-**Réponse :** Question comportementale : utiliser **STAR** et assumer (sans rejeter la faute) : situation, votre erreur, détection et mitigation, leçons concrètes (post-mortem sans blâme) et changement livré (garde-fous, revue, automatisation, runbook). Préparer une vraie histoire .
+#### R10. Parlez d'une panne que VOUS avez causée. {#real-scenario-introduced-failure-infrastructure}
+**Réponse :** une question comportementale. Utilisez **STAR** (Situation, Tâche, Action, Résultat), assumez l'erreur, expliquez comment vous l'avez vue et contenue, ce que vous avez appris et quel garde-fou vous avez ajouté. Préparez une histoire vraie.
 
 ### Dépannage en production
 
-#### R12. Un service Spring Boot fonctionne en dev mais plante chaque nuit à 2 h en production. Comment le déboguer ? {#service-crashes-every-night-2am}
-**Réponse :** Trouver d'abord le **motif** : qu'est-ce qui tourne à 2 h ? Cron/`@Scheduled`, imports batch, sauvegardes, rotation des logs, expiration de cache/token, trafic d'un autre fuseau, fenêtre de maintenance de la base. Corréler l'heure du crash avec les **métriques** (heap/GC, threads, connexions HikariCP actives/en attente, CPU, verrous BD) et les **logs** autour. Puis examiner la cause de sortie : `OOMKilled` (code 137) vs `OutOfMemoryError` dans les logs vs échec de la liveness probe. Coupables typiques : un job nocturne qui charge un énorme résultat en mémoire, une **fuite de connexions** qui épuise le pool (un long job garde les connexions), un **pool de threads** saturé par le job, une fuite mémoire qui n'atteint la limite qu'après des heures. Outils : activer `-XX:+HeapDumpOnOutOfMemoryError` et les logs GC, prendre un heap dump avant le crash si le motif est prévisible, consulter les alertes APM, reproduire le job avec des données à l'échelle de la production. Correction : streamer/paginer, borner les pools, et déplacer le job vers un worker séparé.
+#### R11. Un service Spring Boot marche en dev mais plante chaque nuit à 2 h. {#service-crashes-every-night-2am}
+**Réponse :** trouvez **ce qui tourne à 2 h** : tâches planifiées, imports batch, sauvegardes, maintenance de la base, expiration de jeton ou de cache. Comparez l'heure du crash aux graphes de mémoire, ramasse-miettes, threads et pool de connexions. Code 137 (`OOMKilled`), `OutOfMemoryError` ou liveness en échec ? Coupables habituels : un job qui charge tout en mémoire, une **fuite de connexions**, un pool de threads saturé. Activez `-XX:+HeapDumpOnOutOfMemoryError`, puis paginez ou traitez en flux, bornez les pools, déplacez le job dans son propre worker.
 
-#### R13. Le temps de réponse d'une API est de 20 ms en temps normal mais monte à 8 s sous charge, sans erreur dans les logs. Par où commencer ? {#latency-spikes-8s-under-load-no-errors}
-**Réponse :** Pas d'erreur + grosse latence = **attente, pas échec** : une file d'attente quelque part. Partir des percentiles et des signaux dorés, puis trouver *ce que les requêtes attendent* : (1) **pools de threads/connexions** : threads Tomcat occupés, HikariCP en attente (`hikaricp_connections_pending`) ; (2) **pauses GC** (logs GC, stop-the-world) ; (3) **base de données** : attentes de verrous, requêtes lentes, état d'attente dans `pg_stat_activity` ; (4) **appels aval** avec timeouts longs ou absents ; (5) **throttling CPU** dû aux limites du conteneur ; (6) saturation d'une ressource partagée (section mono-thread, bloc synchronisé). Utiliser une trace distribuée d'une requête lente pour voir où part le temps, prendre des thread dumps pendant le pic (beaucoup de threads bloqués sur le même verrou/pool), et reproduire par un test de charge en observant l'utilisation. Les 8 s correspondent souvent à une valeur de timeout, ce qui désigne le coupable.
+#### R12. Le temps de réponse est de 20 ms, mais de 8 s en charge, sans erreurs. {#latency-spikes-8s-under-load-no-errors}
+**Réponse :** pas d'erreurs et des temps longs = de l'**attente**. Trouvez l'attente de quoi : pool de threads ou de connexions (`hikaricp_connections_pending`), pauses du ramasse-miettes, verrous ou requêtes lentes en base, appel aval sans timeout, throttling CPU, bloc `synchronized`. Utilisez la trace d'une requête lente, des thread dumps pendant le pic et un test de charge. 8 s est souvent la valeur d'un timeout, qui désigne le coupable.
 
-#### R14. Une fonctionnalité déployée vendredi soir ralentit tout le lundi, sans changement de code depuis. Que s'est-il passé ? {#friday-deploy-slow-by-monday-no-code-change}
-**Réponse :** Quelque chose qui **s'accumule ou évolue avec le temps/les données**, pas le code. Pistes : une **fuite de ressource** (mémoire, connexions, descripteurs de fichiers, threads) qui met ~2 jours à se manifester : regarder la tendance heap/GC et l'usage des pools depuis le déploiement ; une **croissance des données** franchissant un seuil (table ou file qui a grossi, plan d'exécution passé en scan séquentiel après changement des statistiques, table/log non bornés) ; un **cache** chauffé vendredi, depuis expiré ou saturé ; un **job planifié** ou batch hebdomadaire qui ne tourne que le lundi ; le **trafic du lundi** lui-même plus élevé que vendredi soir (capacité, limites d'autoscaling) ; un changement de **dépendance/certificat/token** ; un **disque ou log plein**. Démarche : comparer les tableaux de bord vendredi vs lundi, examiner le diff du déploiement (config, feature flags, migrations, nouveaux index), regarder requêtes lentes et logs GC, et revenir en arrière/désactiver le flag si la tendance l'indique.
+#### R13. Une livraison du vendredi rend tout lent le lundi, sans changement depuis. {#friday-deploy-slow-by-monday-no-code-change}
+**Réponse :** quelque chose s'accumule ou change avec le temps : une fuite (mémoire, connexions, fichiers, threads), des données qui grossissent et changent un plan de requête, un cache expiré, une tâche hebdomadaire, le trafic du lundi, un certificat ou un jeton, un disque plein. Comparez les graphes de vendredi et lundi, revoyez ce qui a été livré (flags, migrations, index), et faites un rollback ou désactivez si la tendance le désigne.
 
-#### R15. Le service fonctionne avec 100 lignes mais échoue à grande échelle, et les tableaux de bord sont tout verts alors que les utilisateurs le trouvent lent. Qui croyez-vous et que vérifiez-vous d'abord ? {#works-with-100-rows-fails-at-scale-green-dashboards}
-**Réponse :** **Croire les utilisateurs** : les tableaux de bord montrent ce qu'on a choisi de mesurer, les utilisateurs vivent le parcours complet. « Tout vert » signifie souvent moyennes, health checks ou temps côté serveur qui masquent la **latence de queue (p99)**, le temps côté client, l'attente avant l'application ou une partie du parcours non instrumentée. Vérifier : p95/p99 et détail par endpoint, **monitoring utilisateur réel** et tests synthétiques depuis l'extérieur, latence du load balancer/ingress (pas seulement de l'application), et les requêtes des utilisateurs concernés (trace par ID). Pour la défaillance **à l'échelle** : complexité algorithmique (boucles O(n²), N+1, `SELECT *` sans pagination, index manquant, résultats entiers chargés en mémoire, filtrage en mémoire au lieu de SQL). Reproduire avec des données à taille de production, lire le plan (`EXPLAIN ANALYZE`), ajouter pagination/index/batching. Puis combler le trou de supervision : SLO sur la latence vue par l'utilisateur.
+#### R14. Tout va bien avec 100 lignes, ça échoue à grande échelle ; les tableaux de bord sont verts. {#works-with-100-rows-fails-at-scale-green-dashboards}
+**Réponse :** croire les utilisateurs. « Vert » veut souvent dire des moyennes et des health checks qui cachent les requêtes les plus lentes. Vérifiez le p99 par endpoint, le real-user monitoring et la latence du load balancer. Pour le passage à l'échelle, cherchez boucles en O(n²), N+1, absence de pagination, index manquant, filtrage en mémoire. Reproduisez avec des données réalistes, lisez `EXPLAIN ANALYZE`, puis ajoutez un SLO sur la latence utilisateur.
 
-#### R16. Les applications Java ont besoin de plus de CPU au démarrage dans Kubernetes. Comment gérer ça ? {#java-needs-more-cpu-at-startup-kubernetes}
-**Réponse :** Le démarrage de la JVM (chargement de classes, compilation JIT, initialisation du contexte Spring) est **gourmand en CPU pendant 10–60 s** puis retombe : une limite CPU dimensionnée pour le régime établi bride le démarrage, fait échouer les probes et redémarrer les pods en boucle. Options : (1) une **startup probe** avec un `failureThreshold × periodSeconds` généreux pour que liveness/readiness ne tuent pas un démarrage lent ; (2) **requests** au régime établi et **limite CPU plus haute (ou absente)** pour permettre le burst : le throttling CFS est le vrai coupable ; (3) **redimensionnement de pod en place** (Kubernetes 1.33+ : augmenter le CPU au démarrage puis le baisser, sans redémarrage) ou QoS Burstable ; (4) réduire le travail au démarrage : init paresseuse, moins de beans, **CDS/AppCDS**, **image native GraalVM**, Spring AOT, checkpoints **CRaC** ; (5) régler la JVM (`-XX:TieredStopAtLevel=1` sacrifie la vitesse de pointe pour le démarrage, `-XX:+UseContainerSupport`, bon `ActiveProcessorCount`) ; (6) éviter que le HPA réagisse au pic de démarrage (ignorer les pods non prêts, fenêtre de stabilisation).
+#### R15. Les applications Java demandent beaucoup plus de CPU au démarrage dans Kubernetes. {#java-needs-more-cpu-at-startup-kubernetes}
+**Réponse :** le démarrage (chargement des classes, compilation, construction du contexte Spring) consomme beaucoup de CPU pendant un court moment. Laissez assez de temps avec une **startup probe**, gardez la request au niveau normal avec une limite CPU haute ou absente, envisagez le **redimensionnement de Pod sur place** (versions récentes de Kubernetes), et démarrez plus vite : moins de beans, démarrage paresseux, CDS, Spring AOT, image native GraalVM ou CRaC. Faites en sorte que l'autoscaling ignore le pic de démarrage.
 
-#### R17. Comment planifier un script toutes les 2 heures, et pourquoi utiliser Prometheus/Zabbix pour la supervision ? {#schedule-script-every-two-hours-prometheus-zabbix}
-**Réponse :** **Planification** : sur un seul hôte, `cron` (`0 */2 * * *`) ou un timer systemd, mais il faut gérer soi-même chevauchement, journalisation et alerte en cas d'échec. Dans un cluster, utiliser un **`CronJob`** Kubernetes (`schedule: "0 */2 * * *"`, `concurrencyPolicy: Forbid`, `startingDeadlineSeconds`, limites d'historique) ou un ordonnanceur CI/Airflow pour les workflows ; rendre le script **idempotent**, avec un **timeout** et une alerte d'échec. Dans Spring, `@Scheduled(cron=…)` s'exécute sur chaque instance : ajouter un verrou (ShedLock) ou en faire un CronJob. **Outils de supervision** : Prometheus (séries temporelles en pull, labels, PromQL, Alertmanager, découverte de services Kubernetes native, dashboards Grafana) convient aux systèmes dynamiques/cloud-native ; Zabbix (basé sur des agents, orienté hôtes/réseau, alerting et inventaire intégrés, SNMP) convient à l'infrastructure traditionnelle. Les deux répondent à « est-ce up et sain, et depuis quand ? », et alertent avant les utilisateurs.
+#### R16. Comment exécuter un script toutes les 2 heures, et pourquoi Prometheus ou Zabbix ? {#schedule-script-every-two-hours-prometheus-zabbix}
+**Réponse :** sur une machine, `cron` (`0 */2 * * *`) ou un timer systemd. Dans Kubernetes, un **CronJob** avec `concurrencyPolicy: Forbid` ; rendez le script rejouable sans danger, avec un timeout et une alerte en cas d'échec. Dans Spring, `@Scheduled` s'exécute sur **chaque** instance : ajoutez un verrou (ShedLock). **Prometheus** va chercher les métriques et convient aux environnements cloud changeants ; **Zabbix** utilise des agents et convient aux serveurs classiques et aux équipements réseau.
 
-## 🎤 Quiz oral
+## 🎤 Quiz oral {#oral-quiz}
 
-Dix questions réparties sur les niveaux. Répondez à chacune **à voix haute en 2–3 minutes**, sans regarder, en structurant : contexte → options → décision → compromis. Ouvrez ensuite la question et notez-vous : **0** vide · **1** définition seule · **2** plus un exemple · **3** plus compromis et piège. Sous 24/30, refaites les points faibles après deux semaines. Les questions et scénarios sont dans les sections ci-dessus.
+Répondez à chaque question **à voix haute en 2 à 3 minutes** sans regarder : contexte → options → décision → compromis. Notez-vous : **0** rien · **1** définition seule · **2** plus un exemple · **3** plus compromis et un piège. Sous 24/30, refaites les points faibles deux semaines plus tard.
 
-1. Q36. Racontez-moi comment réduire le p95 d'un endpoint de 9 secondes à 250 ms : comment trouvez-vous le goulot, le corrigez-vous et le prouvez-vous ?
-2. Q4. Volumes Docker vs bind mounts vs layer inscriptible du container — où doivent vivre les données ?
-3. Q7. Quels sont les trois piliers de l'observabilité, et qu'est-ce que chacun vous apprend réellement ?
-4. Q9. Comment versionner une API REST sans casser les clients existants ?
-5. Q21. Comment le Horizontal Pod Autoscaler (HPA) décide-t-il de scaler, et quelle est une mauvaise configuration courante ?
-6. Q30. Mettez en pratique les trois piliers de l'observabilité — à quoi ressemble concrètement le « bon » pour chacun ?
-7. Q32. Concevez un pipeline CI/CD et une stratégie de déploiement pour un service de paiement critique qui exige zéro downtime et un rollback rapide.
-8. Q38. Comment gérer les secrets applicatifs dans Kubernetes — Kubernetes Secrets, Vault, ou un external secrets operator ?
-9. S1. Un container meurt de façon répétée avec le code de sortie 137, et les logs ne montrent rien d'utile
-10. S22. Le téléphone d'astreinte sonne des dizaines de fois par nuit pour des alertes qui se résolvent d'elles-mêmes
+1. Q61. Racontez comment vous ramenez le p95 d'un endpoint de 9 secondes à 250 ms.
+2. Q21. Où doivent vivre les données : volumes, bind mounts ou le conteneur lui-même ?
+3. Q42. Comment l'Horizontal Pod Autoscaler décide-t-il de mettre à l'échelle ?
+4. Q32. Concevez un pipeline pour un service de paiement sans coupure et avec rollback rapide.
+5. Q54. Comment gérer les secrets ?
+6. S1. Un conteneur meurt sans cesse avec le code 137 et les logs ne montrent rien.
+7. S22. Le téléphone d'astreinte sonne toute la nuit pour des alertes qui se résolvent seules.
+8. Q9. Quelle est la différence entre un reverse proxy et un load balancer ?
+9. Q40. Que sont les probes liveness, readiness et startup ?
+10. Q50. Comparez les déploiements rolling, blue-green et canary.
 
-## 📌 Cheat-sheet
+## 📌 Cheat-sheet {#cheat-sheet}
 
-### APIs et HTTP
+### Linux et réseau
 
-> **Pour commencer :** des noms dans les URLs, des codes de statut qui disent la vérité, des retries uniquement sur ce qui est idempotent, et CORS est une règle du navigateur, pas une couche de sécurité.
+- **Signaux** — `SIGTERM` demande, `SIGKILL` impose. Code `143` = terminé, `137` = tué.
+- **Droits** — r=4, w=2, x=1 ; jamais `777`.
+- **Erreurs** — nom non résolu = DNS ; refusé = rien n'écoute ; timeout = pare-feu ou machine arrêtée.
+- **502 / 504** — réponse mauvaise ou absente / trop lente.
+- **Certificats** — renouvellement automatique, alertes à 30/14/7 jours.
 
-- **Conception REST** — les URLs nomment des ressources (`/orders/42`), la méthode HTTP est le verbe (`GET`, `POST`…). *Les codes de statut doivent avoir un sens réel : jamais `200` avec une erreur dans le corps.*
-- **Idempotence** — faire deux fois la même requête a le même effet que la faire une fois. *`GET`/`PUT`/`DELETE` sont idempotents par convention ; `POST` non.*
-- **Clé d'idempotence** — un ID unique envoyé par le client avec un `POST` (ex. `Idempotency-Key: abc123`). *Permet au serveur de reconnaître un retry et de ne pas facturer deux fois.*
-- **Rate limiting** — limiter le nombre de requêtes d'un client. *Quatre algorithmes courants, voir les bullets suivants.*
-- **Fixed window** — compte les requêtes par créneau d'horloge (ex. par minute). *Simple, mais un client peut faire une rafale à la frontière de deux fenêtres.*
-- **Sliding window** — compte sur les N dernières secondes, en continu. *Plus lisse que la fixed window.*
-- **Token bucket** — des tokens se rechargent à rythme constant et chaque requête en consomme un. *Autorise les rafales naturelles.*
-- **Leaky bucket** — les requêtes sortent à débit constant. *La sortie est strictement lisse.*
-- **CORS** (Cross-Origin Resource Sharing, la règle du navigateur pour les appels entre sites différents) — appliqué par le navigateur, pas par le serveur. *Ne remplace pas l'auth ni la protection CSRF.*
-- **Preflight CORS** — le navigateur envoie d'abord un `OPTIONS` pour demander la permission. *Il doit réussir sans auth, sinon tous les appels échouent.*
-- **Credentials CORS** — pas de `*` comme origine autorisée quand des cookies/credentials sont envoyés. *Les réponses d'erreur ont aussi besoin de headers CORS, sinon le navigateur masque la vraie erreur.*
-- **Cookies cross-site** — nécessitent `SameSite=None; Secure` sur le cookie et `credentials: "include"` sur le fetch. *Plus simple : déployer front et API sur le même site, ou derrière un reverse proxy.*
-- **JWT** (JSON Web Token, un jeton signé qui transporte des claims) — non révocable avant expiration, et ses claims sont lisibles par tous. *Utiliser un access token de courte durée + un refresh token rotatif dans un cookie `HttpOnly`.*
-- **Validation d'un JWT** — figer l'`alg` autorisé et valider `iss` (émetteur), `aud` (audience) et `exp` (expiration). *Les omettre est une faille classique.*
+### Git et builds
+
+- **Branche partagée** — `revert`, jamais `reset` + push forcé.
+- **Rebase** — seulement ses commits non partagés. **`bisect`** — trouve le mauvais commit en O(log n).
+- **Builds reproductibles** — wrapper, lock file commité, `npm ci`, pas de `latest`.
 
 ### Docker
 
-> **Pour commencer :** un container partage le kernel de l'hôte, ordonnez le Dockerfile pour le cache, l'exit code 137 veut dire « tué », et les volumes gardent les données en vie.
+- **Conteneur vs VM** — noyau partagé : léger, isolation plus faible.
+- **Cache** — les lignes qui changent peu d'abord. **Multi-étapes** — livrer le seul résultat.
+- Utilisateur **non root**, `ENTRYPOINT` en forme exec, aucun secret dans les images.
+- **Données** — volumes nommés ; la couche d'écriture meurt avec le conteneur ; `compose down -v` supprime les données.
+- **`localhost`** — le conteneur lui-même ; utiliser les noms de services.
 
-- **Container vs VM** — un container partage le kernel de l'hôte (isolé via namespaces + cgroups) : léger, mais isolation plus faible. Une VM embarque un OS séparé complet : plus lourd, isolation plus forte.
-- **Caching des layers Docker** — ordonnez les instructions du Dockerfile de la moins à la plus fréquemment modifiée. *Mettez `COPY package.json` + install avant `COPY . .` pour garder les dépendances en cache.*
-- **Build multi-stage** — on build dans un stage, on ne livre que le résultat dans un stage final léger. *Retire le poids du build de l'image livrée.*
-- **Exit 137** — signifie `SIGKILL` (128 + signal 9), souvent le OOM killer (à court de mémoire). *Vérifiez `docker inspect` → `State.OOMKilled` ; des logs vides sont attendus, pas un mystère.*
-- **Layer inscriptible** — les changements de fichiers du container meurent avec lui. *N'y stockez jamais de données.*
-- **Named volume** — données persistantes gérées par Docker. *Le bon choix pour une base de données.*
-- **Bind mount** — monte un dossier de l'hôte dans le container. *Confort de dev, mais attention aux chemins hôte et aux permissions.*
-- **`tmpfs`** — stockage en mémoire uniquement, perdu à l'arrêt.
-- **`docker compose down -v`** — supprime aussi les volumes. *Piège : perte de données.*
+### CI/CD et livraisons
+
+- **Fail fast** — contrôles peu coûteux d'abord. **Construire une fois, promouvoir la même image.**
+- **Migrations** — étendre, migrer, contracter.
+- **Rolling / blue-green / canary** — peu cher / bascule instantanée / test sur trafic réel.
+- **Feature flag** — déployer n'est pas publier.
 
 ### Kubernetes
 
-> **Pour commencer :** utilisez des Services et non des IPs de pod, définissez requests/limits, choisissez la bonne probe, et triagez avec `kubectl get` → `describe` → `logs --previous`.
+- **Deployment** maintient les Pods, **Service** donne un nom stable, **Ingress** fait entrer le HTTP.
+- **Diagnostic** — `get pods` → `describe` → `logs --previous` → `get endpoints`.
+- **Probes** — liveness redémarre, readiness retire du trafic, startup attend.
+- **Ressources** — request pour placer, limit pour contenir ; la limite CPU peut brider ; le HPA a besoin des requests.
+- **Zéro erreur au rollout** — readiness + `preStop` + arrêt progressif.
+- **Disponibilité** — répartir entre zones ; le PDB ne protège que des interruptions planifiées.
+- **Sécurité** — les Secrets ne sont pas chiffrés ; RBAC au moindre privilège ; NetworkPolicy pour restreindre le trafic.
 
-- **K8s Service** — une IP virtuelle (VIP) et un nom DNS stables devant les pods. *Les IPs de pod sont éphémères : ne ciblez jamais directement une IP de pod.*
-- **Ordre de triage `kubectl`** — `get pods -o wide` → `describe` (lire les *Events* et *Last State*) → `logs --previous` → `exec`/`debug`. *Pour les problèmes de trafic, ajoutez `get endpoints`.*
-- **`ImagePullBackOff`** — le node ne parvient pas à tirer votre image. *Lire les Events : mauvais tag, pull secret manquant, limite de débit du registry, ou incohérence d'archi.*
-- **Pipeline après deploy** — attendre `kubectl rollout status`. *Sinon la CI annonce un succès sur un rollout cassé.*
-- **Resource request** — le CPU/la mémoire que le scheduler réserve pour un pod. *Pas de request = mauvais scheduling et évincé en premier.*
-- **Resource limit** — le maximum qu'un pod peut utiliser. *Pas de limit = noisy neighbor et risque d'OOM (out-of-memory) non contenu.*
-- **Les limites CPU causent du throttling** — le pod est mis en pause quand il atteint sa limite CPU. *Symptôme : pics de p99 avec un CPU moyen faible. Surveillez `cfs_throttled_periods`, gardez des requests réalistes, soyez prudent avec les limites CPU.*
-- **Liveness probe** — health check qui redémarre le container en cas d'échec.
-- **Readiness probe** — retire le pod du load balancer (LB) en cas d'échec, sans le redémarrer.
-- **Startup probe** — retarde les deux autres pour les apps à démarrage lent. *Mauvais choix de probe = pannes auto-infligées ou trafic vers des pods pas prêts.*
-- **HPA** (Horizontal Pod Autoscaler) — ajoute/retire des pods selon l'utilisation relative aux *requests*. *Pas de request = pas de base pour le HPA.*
-- **Choix de la metric HPA** — scalez sur la metric qui reflète le vrai goulot d'étranglement. *Pas seulement le CPU par défaut (ex. longueur de queue pour des workers).*
-- **Rolling update** — `maxSurge` (pods supplémentaires autorisés) et `maxUnavailable` (pods autorisés à être down) arbitrent vitesse de rollout vs capacité.
-- **Graceful shutdown + délai `preStop`** — une courte attente avant l'arrêt du pod. *Laisse le LB finir de le désenregistrer pour qu'aucune requête n'atteigne un pod mourant.*
-- **PDB** (PodDisruptionBudget) — protège uniquement contre les disruptions *volontaires* (drains, mises à jour). *Un PDB trop strict rend les nodes impossibles à drainer.*
-- **`topologySpreadConstraints`** — répartit les pods entre zones/nodes. *C'est ce qui protège d'une panne de zone ou de node, pas le PDB.* *(avancé)*
-- **DNS dans les pods** — `ndots:5` fait que les noms courts déclenchent plusieurs résolutions. *5 s = timeout du resolver. Correctif : FQDN (nom de domaine complet) avec point final, réutilisation des connexions, NodeLocal DNSCache.* *(avancé)*
-- **Helm** — templating + releases versionnées + rollback en une commande. *Rentable dès qu'on déploie dans plusieurs environnements ou très souvent.*
+### Infrastructure, configuration et exploitation
 
-### Delivery (CI/CD et releases)
-
-> **Pour commencer :** les checks bon marché d'abord, build once et promouvoir le même artefact, et choisir une stratégie de déploiement en connaissant son compromis.
-
-- **CI/CD fail fast** — checks les moins chers (lint, tests unitaires) d'abord, coûteux (intégration, deploy) en dernier. *Feedback rapide, moins de calcul gaspillé.*
-- **Promotion** — build once et promouvoir le même digest d'image entre environnements. *Les environnements ne diffèrent que par la config.*
-- **Promotion GitOps** — promouvoir = un changement Git. *Les migrations de DB doivent être rétrocompatibles pour que ancienne et nouvelle version coexistent.*
-- **Déploiement rolling** — remplace les pods progressivement. *Efficace, exposition graduelle.*
-- **Blue-green** — deux environnements complets, bascule du trafic d'un coup. *Bascule/rollback instantané, mais double infra et schéma de DB compatible avec les deux versions.*
-- **Canary** — envoie d'abord une petite part du trafic réel vers la nouvelle version. *Validation sur trafic réel, mais ancienne et nouvelle versions doivent coexister.*
-- **`git bisect`** — marquez un commit good et un autre bad ; Git trouve le coupable en O(log n) étapes. *`git bisect run <cmd>` l'automatise entièrement avec une repro scriptée.*
-
-### Observabilité et fiabilité
-
-> **Pour commencer :** les metrics disent que ça va mal, les traces où, les logs pourquoi ; alertez sur la douleur utilisateur, pas sur les causes.
-
-- **Observabilité** — metrics (est-ce sain, où grosso modo) → traces (quel hop) → logs (détail exact). *Complémentaires, pas substituables.*
-- **RED vs USE** — RED (Rate, Errors, Duration) pour les requêtes ; USE (Utilization, Saturation, Errors) pour les ressources.
-- **SLO / error budget** — SLO = objectif de fiabilité ; les SLIs (les mesures) sont pris du point de vue de l'utilisateur ; budget = 1 − SLO. *Prédéfinir ce qui se passe à l'épuisement (ex. gel des releases).*
-- **Alerting sur le burn rate** — alerter sur la vitesse de consommation du budget, sur plusieurs fenêtres de temps. *Attrape les burns rapides et lents.* *(avancé)*
-- **Fatigue d'alerte** — paginez sur les symptômes visibles par l'utilisateur/le burn SLO, pas sur les causes. *Ajoutez `for:` (attendre avant de déclencher), regroupement et inhibition ; chaque page a besoin d'un propriétaire et d'un runbook.*
-
-### Secrets et certificats
-
-> **Pour commencer :** un Secret Kubernetes est encodé, pas chiffré ; gardez les vrais secrets dans un gestionnaire externe et automatisez le renouvellement des certificats.
-
-- **Les Secrets sont en base64, pas chiffrés** — le base64 n'est qu'un encodage que tout le monde peut inverser. *Activez le chiffrement au repos, restreignez le RBAC (contrôle d'accès par rôle), ne considérez jamais une sortie décodée comme sûre à partager.*
-- **Gestion des secrets** — gestionnaire externe + External Secrets/CSI, et une identité par workload. *Préférez les fichiers montés aux env vars ; prévoyez rotation et rechargement.*
-- **Vault** — peut émettre des credentials dynamiques (de courte durée). *Mieux que des mots de passe statiques de longue durée.* *(avancé)*
-- **Certificats** — automatisez le renouvellement et alertez à 30/14/7 jours. *Assurez le rechargement ; inventoriez les CA internes et certs mTLS (TLS mutuel).*
-- **Vérifier un cert** — `openssl s_client -connect host:443`. *Montre la chaîne et l'expiration réellement servies.*
-- **p95 de 9 s à 250 ms** — mesurez d'abord (trace par requête), trouvez le span dominant (N+1, index manquant, appels distants en série, pool saturé), corrigez une chose, remesurez sous charge. *Prouvez-le avec p95/p99 avant/après, pas la moyenne.*
+- **Terraform** — lire le plan ; state distant et verrouillé ; surveiller le drift.
+- **Configuration** — même image, réglages différents.
+- **Secrets** — gestionnaire externe ; rotation immédiate après une fuite.
+- **Incidents** — rétablir d'abord, expliquer ensuite ; alerter sur les symptômes utilisateurs.
+- **Latence** — mesurer, trouver la plus grosse part, corriger une chose, re-mesurer (p95/p99).

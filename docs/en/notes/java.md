@@ -71,7 +71,7 @@ ps -o rss= -p <pid>                        # resident memory (KB)
 ```
 
 Why it's lean: no JIT, class metadata or profiler at runtime, dead code removed at build time, state initialised at
-build time. Trade-off: lower peak throughput unless you use PGO. Details: [Java Core & JVM](../interviews/java-core-jvm.md) Q39-Q40.
+build time. Trade-off: lower peak throughput unless you use PGO. Details: [Java Core & JVM](../interviews/java-core-jvm.md#native-images-little-memory-start) Q93, Q94.
 
 ### GC logs
 

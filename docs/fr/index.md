@@ -61,7 +61,7 @@ détaillées de ce site.
 | Cohésion & couplage                | 🔴     | La vraie métrique derrière chaque décision d'architecture                 |
 | Fail fast, moindre privilège, immutabilité par défaut | 🟡 | Des choix défensifs qui éliminent des familles entières de bugs |
 
-**Pour aller plus loin :** [Design Patterns](interviews/design-patterns.md) · [Bonnes pratiques Java](best-practices/java.md)
+**Pour aller plus loin :** [Design Patterns](interviews/design-patterns.md) · [Kotlin](interviews/kotlin.md) · [Bonnes pratiques Java](best-practices/java.md)
 
 **Pratique**
 
@@ -114,7 +114,7 @@ détaillées de ce site.
 
 **Pour aller plus loin :** [Java Core & JVM](interviews/java-core-jvm.md) · [Spring & Architecture](interviews/spring-architecture.md) ·
 [Notes Java](notes/java.md) · [Bonnes pratiques Java](best-practices/java.md) · [Bonnes pratiques Spring Boot](best-practices/spring-boot.md) ·
-[Tests](interviews/testing.md) · [Bonnes pratiques de tests](best-practices/testing.md) · [Live coding](interviews/coding.md)
+[Bonnes pratiques de tests](best-practices/testing.md) · [Live coding](interviews/coding/index.md)
 
 **Pratique**
 
@@ -139,7 +139,7 @@ détaillées de ce site.
 | Cache                          | 🟡     | Cache-aside, write-through, TTL, invalidation, protection contre le stampede |
 | Réplication & sharding         | 🔴     | Réplicas en lecture, lag de réplication, clés de partitionnement, rééquilibrage |
 
-**Pour aller plus loin :** [Persistance & SQL](interviews/persistence-sql-postgres.md) · [Elasticsearch & OpenSearch](interviews/elasticsearch-opensearch.md) · [Notes Elasticsearch](notes/elasticsearch-opensearch.md)
+**Pour aller plus loin :** [Persistance & SQL](interviews/persistence-sql-postgres.md) · [Elasticsearch & OpenSearch](interviews/elasticsearch-opensearch.md) · [Cache & Redis](interviews/caching-redis.md) · [Notes Elasticsearch](notes/elasticsearch-opensearch.md)
 
 **Pratique**
 
@@ -162,7 +162,7 @@ détaillées de ce site.
 | Évolution de schéma            | 🔴     | Avro/Protobuf, Schema Registry, compatibilité ascendante/descendante          |
 | Webhooks, retries, DLQs        | 🟡     | Backoff exponentiel avec jitter, poison messages, rejeu                       |
 
-**Pour aller plus loin :** [Messaging](interviews/messaging-rabbitmq-kafka.md) · [Bonnes pratiques REST](best-practices/rest-api.md) · [Bonnes pratiques Messaging](best-practices/messaging.md) · [Notes Kafka & RabbitMQ](notes/messaging.md)
+**Pour aller plus loin :** [Messaging](interviews/messaging-rabbitmq-kafka.md) · [Conception d'API REST](interviews/rest-api.md) · [Bonnes pratiques REST](best-practices/rest-api.md) · [Bonnes pratiques Messaging](best-practices/messaging.md) · [Notes Kafka & RabbitMQ](notes/messaging.md)
 
 **Pratique**
 
@@ -204,7 +204,7 @@ détaillées de ce site.
 | Sécurité frontend              | 🟡     | XSS, CSP, CSRF, stockage des tokens, hygiène des dépendances                  |
 | Architecture frontend          | 🔴     | Dossiers par fonctionnalité, bibliothèque UI partagée, micro-frontends (et leur coût) |
 
-**Pour aller plus loin :** [React & TypeScript](interviews/react-typescript.md) · [Bonnes pratiques React](best-practices/react-typescript.md) · Skill : `vercel-react-best-practices`
+**Pour aller plus loin :** [React & TypeScript](interviews/react-typescript.md) · [Angular & TypeScript](interviews/angular-typescript.md) · [Bonnes pratiques React](best-practices/react-typescript.md) · Skill : `vercel-react-best-practices`
 
 **Pratique**
 
@@ -231,7 +231,7 @@ détaillées de ce site.
 | Gestion des incidents          | 🔴     | Astreinte, runbooks, postmortems sans reproche                                |
 | GitOps & plateforme            | 🔴     | Argo CD / Flux, plateformes internes de développement, golden paths           |
 
-**Pour aller plus loin :** [Full Stack & DevOps](interviews/fullstack-devops-k8s.md) · [Cloud (AWS)](interviews/cloud-aws.md) · [Notes Kubernetes](notes/kubernetes.md) ·
+**Pour aller plus loin :** [Full Stack & DevOps](interviews/fullstack-devops-k8s.md) · [Cloud (AWS)](interviews/cloud-aws.md) · [Observabilité & Performance](interviews/observability.md) · [Notes Kubernetes](notes/kubernetes.md) ·
 [Notes Docker](notes/docker.md) · [Git](notes/git.md) · [Linux](notes/linux.md) · [curl & jq](notes/http-curl-jq.md) · [Terraform](notes/terraform.md)
 
 **Pratique**

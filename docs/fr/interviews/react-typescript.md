@@ -1,20 +1,694 @@
 # React & TypeScript
 
-## 🟢 Fondamentaux
+Ce module est ordonné comme un **parcours d'apprentissage** : commencez par le haut si vous débutez, sautez à un thème si vous révisez. Chaque thème s'ouvre sur une analogie en langage simple, puis va de la question de base (🟢) au piège demandé aux seniors (🟡) et à la question experte / internes (🔴).
 
-### Bases de React
+**Légende :** 🟢 fondamentaux · 🟡 piège senior · 🔴 expert / ouvert. `Q` = question détaillée, `S` = scénario réel, `R` = question posée en entretien réel.
 
-#### Q1. Qu'est-ce que JSX, et vers quoi compile-t-il réellement ? {#jsx-compile}
-JSX est du sucre syntaxique qui permet d'écrire une syntaxe de type balisage dans JavaScript ;
-`<div className="a">{text}</div>` compile (via Babel ou le compilateur TypeScript) en un simple
-appel de fonction — historiquement `React.createElement('div', {className: 'a'}, text)`, ou avec le
-nouveau JSX transform, un appel `jsx()` importé automatiquement — qui retourne un objet JavaScript
-simple décrivant l'élément (type, props, enfants), et non un nœud DOM. Le reconciler de React
-transforme ensuite cet arbre d'objets en véritables opérations DOM. Comprendre cela est important
-car cela explique pourquoi JSX a des règles que la syntaxe JavaScript n'a pas (un nom de composant
-doit commencer par une majuscule pour que le compilateur le traite comme une référence à une
-variable/fonction plutôt que comme une chaîne littérale de balise HTML) et pourquoi le rendu
-conditionnel n'est que de simples expressions JavaScript, et non une syntaxe de template spéciale.
+## 🧭 Parcours d'étude
+
+Suivez les thèmes dans cet ordre ; chacun s'appuie sur le précédent.
+
+1. [La plateforme web : navigateur, HTML, HTTP](#topic-web-platform) — Q1–Q5
+2. [L'essentiel de JavaScript](#topic-javascript) — Q6–Q12, R6, R8–R9
+3. [JavaScript asynchrone](#topic-async) — Q13–Q15, R4–R5, R7
+4. [Les bases de TypeScript](#topic-typescript) — Q16–Q23, R3
+5. [Les bases de React : JSX, composants, props, listes](#topic-react-basics) — Q24–Q28, R10
+6. [State et événements](#topic-state-events) — Q29–Q34, R12
+7. [Formulaires](#topic-forms) — Q35–Q36, R2
+8. [Effets et refs](#topic-effects) — Q37–Q43, R1
+9. [Partager logique et state : hooks personnalisés, context, reducer](#topic-sharing) — Q44–Q48, R11
+10. [Styles](#topic-styling) — Q49–Q51
+11. [Routage](#topic-routing) — Q52
+12. [Chargement de données et état serveur](#topic-data) — Q53–Q57
+13. [Librairies d'état client](#topic-state-libraries) — Q58–Q59
+14. [Erreurs, Suspense et React 19](#topic-errors-suspense) — Q60–Q62
+15. [Rendu et performance](#topic-performance) — Q63–Q69
+16. [TypeScript avancé dans React](#topic-typescript-react) — Q70–Q74
+17. [Tests](#topic-testing) — Q75–Q78
+18. [Accessibilité et internationalisation](#topic-a11y-i18n) — Q79–Q81
+19. [Sécurité frontend](#topic-security) — Q82–Q84
+20. [Outils, build et déploiement](#topic-tooling) — Q85–Q88
+21. [Next.js et stratégies de rendu](#topic-nextjs) — Q89–Q92
+22. [Architecture et exercices de conception](#topic-architecture) — Q93, R13–R14
+
+Entraînez-vous ensuite avec les [scénarios réels](#scenarios), le [quiz oral](#oral-quiz) et la [cheat-sheet](#cheat-sheet).
+
+## 📘 Thèmes essentiels (du débutant à l’expert)
+
+### 1. La plateforme web : navigateur, HTML, HTTP {#topic-web-platform}
+
+**Pensez-y ainsi :** le HTML, ce sont les murs d'une maison, le CSS la peinture, JavaScript l'électricité. Le navigateur est l'artisan qui lit les plans et peut recâbler pendant que vous y habitez.
+
+```html
+<button class="primary">Pay</button>   <!-- structure -->
+<style>.primary { color: white; background: navy; }</style>   <!-- apparence -->
+<script>document.querySelector('button').onclick = () => alert('Paid');</script>  <!-- comportement -->
+```
+
+#### Q1. 🟢 Que se passe-t-il entre la saisie d'une URL et l'affichage d'une page React ? {#url-to-rendered-page}
+**Réponse :**
+
+1. Le **DNS** transforme le nom de domaine en adresse IP.
+2. Le navigateur ouvre une connexion sécurisée (**TCP + TLS**, le « S » de HTTPS) et envoie une **requête HTTP**.
+3. Le serveur, ou un **CDN** (réseau de serveurs proches des utilisateurs), répond avec du HTML.
+4. Le navigateur lit le HTML et construit le **DOM** (Document Object Model : la page sous forme d'arbre d'objets). Il lit le CSS et construit le **CSSOM** (les règles de style).
+5. DOM + CSSOM → **layout** (position de chaque boîte) → **paint** (les pixels).
+6. Le navigateur télécharge et exécute JavaScript. Dans une app React rendue côté client, le HTML est presque vide : React construit le DOM à ce moment-là.
+
+**Exemple :**
+
+```html
+<!-- index.html d'une app React construite avec Vite -->
+<body>
+  <div id="root"></div>                          <!-- vide : l'utilisateur ne voit encore rien -->
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+```
+
+```tsx
+// main.tsx : React remplit la div vide
+createRoot(document.getElementById('root')!).render(<App />);
+```
+
+**Pourquoi c'est un piège :** on dit « React charge la page ». C'est le navigateur qui le fait ; React ne démarre qu'après le téléchargement et l'exécution de son JavaScript. D'où l'importance de la taille du bundle, et le rendu HTML côté serveur dans certaines apps ([Q91](#spa-ssr-ssg-react-server)).
+
+#### Q2. 🟢 Qu'est-ce que le DOM, et pourquoi React ne vous demande-t-il pas de le modifier à la main ? {#dom-declarative-vs-imperative}
+**Réponse :** le DOM est l'arbre d'objets vivant que le navigateur dessine. Le JavaScript simple le modifie de façon **impérative** : « trouve cet élément, change son texte, ajoute cette classe ». React est **déclaratif** : vous décrivez à quoi l'écran doit ressembler pour les données actuelles, et React trouve les modifications du DOM à faire. Vous changez les données, l'écran suit. L'avantage : l'écran ne peut pas diverger des données parce que vous avez oublié une mise à jour.
+
+**Exemple :**
+
+```js
+// Impératif : il faut penser à chaque endroit à mettre à jour
+count++;
+document.querySelector('#count').textContent = count;
+document.querySelector('#badge').hidden = count === 0;
+```
+
+```tsx
+// Déclaratif : décrire le résultat une fois
+return (
+  <>
+    <span>{count}</span>
+    {count > 0 && <Badge />}
+  </>
+);
+```
+
+**Pourquoi c'est un piège :** modifier le DOM à la main dans une app React (`element.innerHTML = ...`) est écrasé ou casse au rendu suivant. Quand vous avez vraiment besoin du DOM (focus, scroll, librairie de graphiques), utilisez une ref ([Q42](#dom-ref-focus-measure)).
+
+#### Q3. 🟢 Que faut-il savoir sur HTTP quand on est développeur frontend ? {#http-basics-methods-status}
+**Réponse :** HTTP, c'est une requête et une réponse. Une requête a une **méthode**, une URL, des **en-têtes** et parfois un corps.
+
+| Méthode | Sens | Répétable sans risque ? |
+|---|---|---|
+| `GET` | lire | oui |
+| `POST` | créer / faire quelque chose | non |
+| `PUT` | remplacer | oui |
+| `PATCH` | modifier une partie | pas garanti |
+| `DELETE` | supprimer | oui |
+
+« Répétable sans risque » se dit **idempotent** : le faire deux fois donne le même état qu'une fois. Codes de statut par famille : `2xx` succès, `3xx` redirection, `4xx` erreur du client (`400` invalide, `401` non connecté, `403` interdit, `404` introuvable, `409` conflit, `429` trop de requêtes), `5xx` erreur du serveur.
+
+**Exemple :**
+
+```ts
+const res = await fetch('/api/orders', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ productId: 42, qty: 1 }),
+});
+if (res.status === 409) showMessage('This item was just sold out');
+```
+
+**Pourquoi c'est un piège :** un double clic sur « Payer » envoie deux `POST`. Désactiver le bouton aide l'utilisateur, mais seul le serveur peut garantir un seul paiement (clé d'idempotence, voir [REST API](rest-api.md)).
+
+#### Q4. 🟡 Qu'est-ce que CORS, et pourquoi ma requête marche dans Postman mais échoue dans le navigateur ? {#cors-browser-same-origin}
+**Réponse :** une **origine** est schéma + domaine + port (`https://app.example.com:443`). La **same-origin policy** du navigateur empêche une page de *lire* les réponses d'une autre origine, pour qu'un site malveillant ne lise pas vos données bancaires avec vos cookies. **CORS** est la façon dont un serveur dit « cette autre origine peut me lire », avec l'en-tête `Access-Control-Allow-Origin`. Pour les requêtes qui ne sont pas « simples » (corps JSON, en-tête personnalisé, `PUT`, `DELETE`), le navigateur envoie d'abord un **preflight** `OPTIONS` pour demander la permission. Postman n'est pas un navigateur : il n'applique rien de tout cela. La correction se fait sur le **serveur** (ou un proxy de développement), jamais dans le code React.
+
+**Exemple :**
+
+```ts
+// vite.config.ts : en développement, le navigateur ne parle qu'à localhost:5173
+export default defineConfig({
+  server: { proxy: { '/api': 'http://localhost:8080' } },
+});
+```
+
+```http
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Allow-Credentials: true
+```
+
+**Pourquoi c'est un piège :** `mode: 'no-cors'` semble « corriger » l'erreur mais donne une réponse illisible. CORS n'est pas non plus de l'authentification : il protège les utilisateurs de navigateurs, pas votre API contre des scripts.
+
+#### Q5. 🟢 Cookies, `localStorage` et `sessionStorage` : quelle différence ? {#cookies-localstorage-sessionstorage}
+**Réponse :**
+
+| | Envoyé automatiquement au serveur | Vit jusqu'à | Lisible par JavaScript |
+|---|---|---|---|
+| Cookie | oui, avec chaque requête concernée | sa date d'expiration | oui, sauf `HttpOnly` |
+| `localStorage` | non | suppression | oui |
+| `sessionStorage` | non | fermeture de l'onglet | oui |
+
+Cookies `HttpOnly; Secure; SameSite` pour les sessions, `localStorage` pour les préférences sans enjeu (thème), `sessionStorage` pour les brouillons d'un onglet. `localStorage` ne stocke que des chaînes.
+
+**Exemple :**
+
+```ts
+localStorage.setItem('prefs', JSON.stringify({ theme: 'dark' }));
+const prefs = JSON.parse(localStorage.getItem('prefs') ?? '{}');
+```
+
+**Pourquoi c'est un piège :** tout ce que JavaScript peut lire, un JavaScript injecté peut le voler. N'y mettez pas de tokens sans peser ce risque ([Q83](#token-storage-auth-frontend)).
+
+### 2. L'essentiel de JavaScript {#topic-javascript}
+
+**Pensez-y ainsi :** une variable est une étiquette collée sur une boîte, pas la boîte elle-même. Deux étiquettes peuvent être sur la même boîte : un changement par l'une se voit par l'autre.
+
+```js
+const cart = { items: 1 };
+const sameCart = cart;      // deuxième étiquette, même boîte
+sameCart.items = 2;
+console.log(cart.items);    // 2
+```
+
+#### Q6. 🟢 `var`, `let`, `const` : quelle différence, et qu'est-ce que le hoisting ? {#var-let-const-hoisting}
+**Réponse :** `const` ne peut pas être **réassigné**, `let` si. Les deux n'existent que dans le bloc `{ }` où ils sont déclarés. `var` est ancien : il ignore les blocs et appartient à toute la fonction. Le **hoisting** signifie que les déclarations sont connues depuis le début de leur portée : un `var` lu trop tôt vaut `undefined` ; un `let` ou `const` lu trop tôt lève une erreur (« temporal dead zone ») ; une déclaration `function` peut être appelée avant d'apparaître. Utilisez `const` par défaut, `let` pour réassigner, jamais `var`.
+
+**Exemple :**
+
+```js
+console.log(a); // undefined  (var est remonté, pas encore affecté)
+var a = 1;
+
+console.log(b); // ReferenceError
+let b = 1;
+
+const user = { name: 'Lina' };
+user.name = 'Sam';     // permis : const protège l'étiquette, pas le contenu
+user = {};             // TypeError : réassignation
+```
+
+**Pourquoi c'est un piège :** « `const` rend immuable » est faux. Pour cela, on copie au lieu de muter ([R12](#react-reset-state-avoid-mutating-state-what-happens-on-update)).
+
+#### Q7. 🟢 Que sont la portée et les closures ? {#scope-closures}
+**Réponse :** la **portée** (scope) est l'endroit où une variable est visible. Une **closure** est une fonction qui se souvient des variables qui l'entourent, même après la fin de la fonction externe. Elle est partout en React : chaque gestionnaire d'événement et chaque effet est une closure sur les valeurs d'un rendu.
+
+**Exemple :**
+
+```js
+function makeCounter() {
+  let count = 0;                 // privé : personne à l'extérieur ne peut y toucher
+  return () => ++count;          // cette fonction « capture » count
+}
+
+const next = makeCounter();
+next(); // 1
+next(); // 2
+```
+
+**Pourquoi c'est un piège :** une closure garde les variables *auxquelles elle avait accès à sa création*. En React, chaque rendu crée de nouvelles variables, donc une ancienne fonction voit toujours les anciennes valeurs : la stale closure ([Q40](#stale-closure-useeffect-dependency-array)).
+
+#### Q8. 🟡 Comment fonctionne `this`, et pourquoi les fonctions fléchées sont-elles différentes ? {#this-arrow-functions}
+**Réponse :** dans une fonction normale, `this` dépend de **la façon dont elle est appelée** : `obj.method()` → `obj` ; appel simple → `undefined` dans les modules et en mode strict ; `new Fn()` → le nouvel objet. Une **fonction fléchée** n'a pas son propre `this` : elle prend celui de l'endroit où elle est écrite. Les composants fonction React n'utilisent pas `this` du tout, ce qui supprime toute une famille de bugs.
+
+**Exemple :**
+
+```js
+const timer = {
+  name: 'tea',
+  start()  { setTimeout(function () { console.log(this?.name); }, 10); }, // pas timer : appelée par le minuteur
+  start2() { setTimeout(() => console.log(this.name), 10); },             // 'tea' : la fléchée garde this
+};
+
+const { start2 } = timer;
+start2(); // TypeError : this vaut undefined, la méthode a perdu son objet
+```
+
+**Pourquoi c'est un piège :** passer `obj.method` comme callback le détache. Écrivez `() => obj.method()` ou utilisez `bind`.
+
+#### Q9. 🟢 Que sont la déstructuration, spread, rest, `?.` et `??` ? {#destructuring-spread-optional-chaining}
+**Réponse :** la **déstructuration** sort des valeurs d'un objet ou d'un tableau dans des variables. Le **spread** (`...x` à droite) copie le contenu dans un nouvel objet ou tableau. Le **rest** (`...x` à gauche) rassemble ce qui reste. `?.` s'arrête et renvoie `undefined` quand quelque chose manque. `??` donne une valeur de repli seulement pour `null` ou `undefined`.
+
+**Exemple :**
+
+```js
+const product = { id: 1, name: 'Pen', price: 0, stock: { qty: 3 } };
+
+const { name, ...others } = product;          // name = 'Pen', others = {id, price, stock}
+const cheaper = { ...product, price: 1 };     // copier, puis remplacer
+const list = [...[1, 2], 3];                  // [1, 2, 3]
+
+product.supplier?.email;                      // undefined, pas de plantage
+product.price || 10;                          // 10  (faux : 0 est un vrai prix)
+product.price ?? 10;                          // 0   (juste)
+```
+
+**Pourquoi c'est un piège :** le spread est une copie **superficielle**. `cheaper.stock` est le même objet que `product.stock` ; copiez chaque niveau modifié.
+
+#### Q10. 🟢 Quelles méthodes de tableau sont indispensables au quotidien ? {#array-methods-map-filter-reduce}
+**Réponse :**
+
+| Méthode | Renvoie | Modifie l'original ? |
+|---|---|---|
+| `map` | un nouveau tableau, même longueur | non |
+| `filter` | les éléments qui passent | non |
+| `find` | le premier qui passe | non |
+| `some` / `every` | `true` / `false` | non |
+| `reduce` | une valeur construite à partir de tous | non |
+| `toSorted`, `toReversed` | une copie triée / inversée | non |
+| `push`, `splice`, `sort`, `reverse` | variable | **oui** |
+
+En React, le state ne doit pas être modifié sur place : préférez les lignes « non ».
+
+**Exemple :**
+
+```js
+const cart = [{ name: 'Pen', price: 2, qty: 3 }, { name: 'Bag', price: 30, qty: 1 }];
+
+cart.map(i => i.name);                               // ['Pen', 'Bag']
+cart.filter(i => i.price > 10);                      // [Bag]
+cart.reduce((sum, i) => sum + i.price * i.qty, 0);   // 36
+cart.toSorted((a, b) => a.price - b.price);          // nouveau tableau
+```
+
+**Pourquoi c'est un piège :** `[10, 1, 5].sort()` donne `[1, 10, 5]`, car il compare du texte. Passez toujours un comparateur pour des nombres.
+
+#### Q11. 🟡 Que sont les prototypes et les classes en JavaScript ? {#prototypes-classes}
+**Réponse :** chaque objet a un lien caché vers un autre objet, son **prototype**. Quand une propriété est absente de l'objet, JavaScript remonte cette chaîne. `class` est une écriture plus agréable : les méthodes sont stockées une fois sur le prototype et partagées par toutes les instances. En React moderne, on écrit rarement des classes ; les error boundaries sont l'exception principale ([Q60](#react-error-boundaries-catch-explicitly)).
+
+**Exemple :**
+
+```js
+class Animal {
+  #name;                                   // champ privé
+  constructor(name) { this.#name = name; }
+  speak() { return `${this.#name} makes a sound`; }
+}
+class Dog extends Animal {
+  speak() { return super.speak() + ': woof'; }
+}
+
+const d = new Dog('Rex');
+Object.hasOwn(d, 'speak');                 // false : elle est sur le prototype
+d.speak();                                 // 'Rex makes a sound: woof'
+```
+
+**Pourquoi c'est un piège :** les classes JavaScript ressemblent à celles de Java mais sont des prototypes en dessous : les méthodes peuvent être remplacées à l'exécution, et `this` dépend toujours de l'appel ([Q8](#this-arrow-functions)).
+
+#### Q12. 🟢 Comment fonctionnent les modules ES (`import` / `export`) ? {#es-modules-import-export}
+**Réponse :** chaque fichier est un **module** avec sa propre portée. Il partage avec `export` et utilise avec `import`. Un fichier a autant d'exports **nommés** qu'il veut et au plus un export **par défaut**. `import()` (avec parenthèses) charge un module plus tard, à la demande : c'est la base du code splitting ([Q61](#suspense-enable-code-splitting)).
+
+**Exemple :**
+
+```ts
+// money.ts
+export const format = (n: number) => `${n.toFixed(2)} €`;
+export default function total(items: number[]) { return items.reduce((a, b) => a + b, 0); }
+
+// cart.ts
+import total, { format } from './money';
+const { jsPDF } = await import('jspdf');   // téléchargé seulement quand cette ligne s'exécute
+```
+
+**Pourquoi c'est un piège :** les fichiers « barrel » (`index.ts` qui réexporte tout) semblent propres mais peuvent entraîner tout le dossier dans votre bundle.
+
+#### R6. 🟢 Égalité faible (`==`) ou stricte (`===`) : quelle différence, et y a-t-il un impact sur les performances ? {#loose-vs-strict-equality}
+**Réponse :** `===` compare la valeur **et le type**. `==` **convertit** d'abord les types, avec des règles surprenantes. Utilisez toujours `===` ; la seule exception admise est `x == null`, qui signifie « null ou undefined ». La différence de vitesse est négligeable : choisissez pour la justesse. `Object.is` est comme `===` mais traite `NaN` égal à `NaN` et `-0` différent de `0` ; React l'utilise pour comparer le state.
+
+**Exemple :**
+
+```js
+0 == '0';              // true
+[] == false;           // true
+null == undefined;     // true
+0 === '0';             // false
+NaN === NaN;           // false
+Object.is(NaN, NaN);   // true
+({}) === ({});         // false : deux objets différents
+```
+
+#### R8. 🟡 Que se passe-t-il quand on fait un clonage profond avec `JSON.parse(JSON.stringify(obj))` ? {#deep-clone-json-parse-stringify-pitfalls}
+**Réponse :** cela ne marche que pour des données purement JSON. `undefined`, fonctions et symboles **disparaissent** ; une `Date` devient une chaîne ; `Map` et `Set` deviennent `{}` ; `NaN` et `Infinity` deviennent `null` ; les instances de classes perdent leurs méthodes ; les références circulaires et `BigInt` **lèvent une erreur**. Utilisez `structuredClone`, intégré (gère dates, maps, sets et cycles, mais pas les fonctions ni les prototypes). Souvent, la meilleure réponse est de ne pas cloner en profondeur : copiez seulement le chemin modifié.
+
+**Exemple :**
+
+```js
+const src = { when: new Date(), tags: new Set(['a']), note: undefined };
+
+JSON.parse(JSON.stringify(src)); // { when: '2026-01-01T…', tags: {} }   note a disparu
+structuredClone(src);            // Date et Set préservés
+
+const next = { ...state, user: { ...state.user, name: 'Sam' } }; // copier seulement ce qui change
+```
+
+#### R9. 🟡 Comment optimiser de gros traitements `map`/`filter`/`reduce` ? {#optimise-large-map-filter-reduce}
+**Réponse :** **mesurez d'abord** : quelques milliers d'éléments comptent rarement. Ensuite : remplacez une recherche dans une boucle par une `Map` (O(n²) → O(n)) ; arrêtez-vous tôt avec `find`/`some` ; fusionnez les passes si le profilage le montre ; mémoïsez le résultat pour ne pas le recalculer à chaque rendu ; déplacez le travail très lourd dans un **Web Worker** (un thread en arrière-plan) ; et n'*affichez* pas 10 000 lignes ([Q68](#large-data-table-becomes-noticeably)).
+
+**Exemple :**
+
+```js
+// Lent : pour chaque commande, parcourir tous les utilisateurs
+orders.map(o => ({ ...o, user: users.find(u => u.id === o.userId) }));
+
+// Rapide : construire l'index une fois
+const byId = new Map(users.map(u => [u.id, u]));
+orders.map(o => ({ ...o, user: byId.get(o.userId) }));
+```
+
+### 3. JavaScript asynchrone {#topic-async}
+
+**Pensez-y ainsi :** un seul cuisinier. Pendant que les pâtes cuisent, il ne fixe pas la casserole : il coupe les oignons et revient quand le minuteur sonne.
+
+```js
+console.log('1. put water on');
+setTimeout(() => console.log('3. pasta ready'), 0);
+console.log('2. chop onions');
+```
+
+#### Q13. 🟢 Que sont les promesses et `async`/`await` ? {#promises-async-await}
+**Réponse :** une **promesse** est une valeur qui arrivera plus tard. Elle est **en attente**, puis **tenue** (avec un résultat) ou **rejetée** (avec une erreur). `async`/`await` est une façon lisible de les utiliser : `await` met en pause cette fonction (pas toute la page) jusqu'à la résolution, et les erreurs se capturent avec `try`/`catch`.
+
+**Exemple :**
+
+```js
+async function loadProfile(id) {
+  try {
+    const user = await getUser(id);
+    const orders = await getOrders(user.id);   // a besoin de user : il faut attendre
+    return { user, orders };
+  } catch (e) {
+    console.error('Loading failed', e);
+    throw e;                                    // ne pas avaler les erreurs
+  }
+}
+```
+
+**Pourquoi c'est un piège :** oublier `await` donne la promesse au lieu de la valeur (`if (isAdmin())` est toujours vrai), et votre `try` ne capture jamais son erreur.
+
+#### Q14. 🟡 `Promise.all`, `allSettled`, `race`, `any` : quand utiliser chacune ? {#promise-all-allsettled-race}
+**Réponse :** lancez les requêtes indépendantes **ensemble** ; les attendre une par une crée une « cascade ».
+
+| Méthode | Se termine quand | Usage |
+|---|---|---|
+| `all` | toutes réussissent, ou la première échoue | tout est requis |
+| `allSettled` | toutes sont finies, succès ou non | widgets optionnels |
+| `race` | la première est finie | un délai maximal |
+| `any` | le premier succès | plusieurs miroirs |
+
+**Exemple :**
+
+```js
+// 2 s + 2 s = 4 s
+const a = await getUser();
+const b = await getOrders();
+
+// 2 s au total
+const [user, orders] = await Promise.all([getUser(), getOrders()]);
+
+const results = await Promise.allSettled([getNews(), getWeather()]);
+results.filter(r => r.status === 'fulfilled').map(r => r.value);
+```
+
+**Pourquoi c'est un piège :** `array.forEach(async ...)` n'attend rien. Utilisez `for...of` (une par une) ou `await Promise.all(array.map(...))` (ensemble).
+
+#### Q15. 🟢 Comment bien utiliser `fetch` : erreurs, annulation, délai ? {#fetch-errors-abort}
+**Réponse :** `fetch` n'est rejeté que si la requête est impossible (réseau coupé, CORS, abandon). Un `404` ou `500` est une promesse **réussie** : vérifiez `res.ok`. Pour annuler, passez un `AbortSignal` : d'un `AbortController`, ou `AbortSignal.timeout(ms)`.
+
+**Exemple :**
+
+```ts
+async function getJson(url: string, signal?: AbortSignal) {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+const controller = new AbortController();
+getJson('/api/products', controller.signal);
+controller.abort();                                   // la promesse est rejetée avec AbortError
+
+getJson('/api/products', AbortSignal.timeout(5000));  // abandonner après 5 s
+```
+
+**Pourquoi c'est un piège :** sans vérifier `res.ok`, une page d'erreur est traitée comme des données et plante bien plus loin avec un message confus.
+
+#### R4. 🟡 Expliquez l'event loop JavaScript et l'exécution des tâches asynchrones. {#js-event-loop-async-tasks}
+**Réponse :** JavaScript s'exécute sur **un seul thread** avec une **pile d'appels**. Le navigateur gère minuteurs et réseau en arrière-plan et place votre callback dans une file quand c'est fini. L'**event loop** : quand la pile est vide, exécuter **toutes les microtâches** (`.then`, code après `await`), puis **une macrotâche** (`setTimeout`, clic, réseau), puis éventuellement redessiner, et recommencer.
+
+**Exemple :**
+
+```js
+console.log('A');
+setTimeout(() => console.log('B'), 0);          // macrotâche
+Promise.resolve().then(() => console.log('C')); // microtâche
+console.log('D');
+// A D C B
+```
+
+**Pourquoi c'est un piège :** une longue boucle bloque tout : ni clics ni affichage. `setTimeout(fn, 0)` n'est pas « maintenant », et des microtâches sans fin empêchent aussi l'affichage. Découpez le travail long ou utilisez un Web Worker.
+
+#### R5. 🟢 Debounce et throttle : quelle différence et quand les utiliser ? {#debounce-vs-throttle}
+**Réponse :** **debounce** : attendre que les événements **s'arrêtent** pendant N ms, puis exécuter une fois (champ de recherche). **Throttle** : exécuter **au plus une fois** toutes les N ms tant que les événements arrivent (scroll, mouvement de souris). Debounce quand seule la valeur finale compte ; throttle pour des mises à jour régulières.
+
+**Exemple :**
+
+```js
+function debounce(fn, ms) {
+  let id;
+  return (...args) => { clearTimeout(id); id = setTimeout(() => fn(...args), ms); };
+}
+
+function throttle(fn, ms) {
+  let last = 0;
+  return (...args) => { if (Date.now() - last >= ms) { last = Date.now(); fn(...args); } };
+}
+```
+
+En React, une fonction debouncée doit rester la même entre les rendus : appliquez plutôt le debounce à la **valeur** avec un hook ([R13](#design-reusable-form-dropdown-debounce-hook)).
+
+#### R7. 🟡 Comment déboguer du code asynchrone complexe, et comment écrire un émetteur d'événements ? {#debug-async-code-custom-event-emitter}
+**Réponse :** **débogage :** utilisez `async`/`await` pour des piles lisibles ; placez des points d'arrêt et « pause on exceptions » ; loggez un identifiant de requête pour suivre un flux ; cherchez un `await` manquant, un `forEach` avec `async`, des réponses dans le désordre ; regardez l'onglet Network. Un **émetteur d'événements** permet à des parties du programme de s'abonner à des événements nommés.
+
+**Exemple :**
+
+```js
+class Emitter {
+  #h = new Map();
+  on(e, fn) {
+    if (!this.#h.has(e)) this.#h.set(e, new Set());
+    this.#h.get(e).add(fn);
+    return () => this.off(e, fn);                    // renvoie « unsubscribe »
+  }
+  off(e, fn)     { this.#h.get(e)?.delete(fn); }
+  once(e, fn)    { const off = this.on(e, (...a) => { off(); fn(...a); }); return off; }
+  emit(e, ...a)  { [...(this.#h.get(e) ?? [])].forEach(fn => fn(...a)); } // copie : on peut se désabonner sans risque
+}
+```
+
+### 4. Les bases de TypeScript {#topic-typescript}
+
+**Pensez-y ainsi :** les types sont des étiquettes sur les bocaux de cuisine. Elles vous empêchent de mettre du sel dans le bocal de sucre *pendant que vous cuisinez*. Personne ne les vérifie quand le gâteau est servi : les types disparaissent à l'exécution.
+
+```ts
+let sugarGrams: number = 100;
+sugarGrams = 'a lot';   // erreur dans l'éditeur, avant toute exécution
+```
+
+#### Q16. 🟢 Qu'est-ce que TypeScript, et quels sont les types de base ? {#typescript-basic-types-inference}
+**Réponse :** TypeScript est JavaScript plus des **types**, vérifiés avant l'exécution puis supprimés. Types de base : `string`, `number`, `boolean`, `null`, `undefined`, tableaux (`string[]`), tuples (`[string, number]`) et objets. Souvent, on ne les écrit pas : TypeScript les **infère** à partir de la valeur. Typez les paramètres de fonctions et les contrats publics, laissez l'inférence faire le reste.
+
+**Exemple :**
+
+```ts
+let city = 'Paris';                         // inféré : string
+const roles: string[] = [];
+const point: [number, number] = [48.8, 2.3];
+
+function total(price: number, qty = 1): number {
+  return price * qty;
+}
+total('3');                                 // erreur : string n'est pas number
+```
+
+**Pourquoi c'est un piège :** les types ne donnent **aucune protection à l'exécution**. Les données d'une API peuvent être n'importe quoi ([S1](#app-crashes-production-runtime-type), le scénario).
+
+#### Q17. 🟢 Comment typer des objets et des fonctions ? {#typing-objects-functions}
+**Réponse :** décrivez la forme d'un objet avec `type` ou `interface`. `?` marque une propriété optionnelle, `readonly` interdit la réassignation. Un type de fonction liste paramètres et retour. TypeScript utilise le **typage structurel** : tout objet ayant la bonne forme est accepté, quel que soit son nom.
+
+**Exemple :**
+
+```ts
+type Product = {
+  readonly id: number;
+  name: string;
+  description?: string;                      // string | undefined
+};
+
+type Formatter = (p: Product) => string;
+const label: Formatter = p => `${p.name} (#${p.id})`;
+
+const fromApi = { id: 1, name: 'Pen', color: 'blue' };
+label(fromApi);                              // OK : il a au moins id et name
+```
+
+**Pourquoi c'est un piège :** avec le typage structurel, `UserId` et `OrderId`, tous deux `string`, peuvent être intervertis sans erreur.
+
+#### Q18. 🟢 Que sont les unions et le narrowing ? {#unions-narrowing}
+**Réponse :** une **union** (`A | B`) signifie « l'un de ceux-ci ». Avant d'utiliser quelque chose de propre à `A`, on **affine** (narrowing) : on vérifie lequel on a avec `typeof`, `in`, `===`, `instanceof` ou `Array.isArray`. TypeScript suit vos `if`.
+
+**Exemple :**
+
+```ts
+type Status = 'idle' | 'loading' | 'error';       // seulement ces trois mots
+
+function format(id: string | number) {
+  if (typeof id === 'number') return id.toFixed(0); // ici : number
+  return id.toUpperCase();                          // ici : string
+}
+
+type Card = { last4: string };
+type Paypal = { email: string };
+const show = (m: Card | Paypal) => ('email' in m ? m.email : `**** ${m.last4}`);
+```
+
+**Pourquoi c'est un piège :** `value!` (assertion non null) et `value as X` font taire le compilateur sans rien vérifier. Affinez plutôt.
+
+#### Q19. 🟢 Que sont les génériques ? {#generics-basics}
+**Réponse :** un **générique** est un type avec une case à remplir plus tard, écrite `<T>`. Il garde le lien entre entrée et sortie : « le type qui entre est celui qui sort ». Sans lui, on utiliserait `any` et on perdrait l'information. `extends` limite ce que `T` peut être.
+
+**Exemple :**
+
+```ts
+function first<T>(items: T[]): T | undefined {
+  return items[0];
+}
+first([1, 2]);        // number | undefined
+first(['a']);         // string | undefined
+
+function byId<T extends { id: number }>(items: T[], id: number) {
+  return items.find(i => i.id === id);   // T a forcément un id
+}
+```
+
+**Pourquoi c'est un piège :** un `<T>` utilisé une seule fois (`parse<T>(s: string): T`) ne vérifie rien : c'est un `as T` déguisé.
+
+#### Q20. 🟡 Quels types utilitaires faut-il connaître ? {#utility-types-partial-pick-omit}
+**Réponse :** des aides intégrées qui dérivent un nouveau type d'un type existant, pour ne pas recopier les champs.
+
+| Utilitaire | Résultat |
+|---|---|
+| `Partial<T>` / `Required<T>` | tous les champs optionnels / requis |
+| `Pick<T, K>` / `Omit<T, K>` | garder / retirer des champs |
+| `Record<K, V>` | objet à clés `K` et valeurs `V` |
+| `Readonly<T>` | pas de réassignation |
+| `ReturnType<F>`, `Awaited<P>` | retour d'une fonction / valeur d'une promesse |
+
+**Exemple :**
+
+```ts
+type User = { id: string; name: string; password: string };
+
+type PublicUser = Omit<User, 'password'>;
+type UserPatch  = Partial<Pick<User, 'name' | 'password'>>;
+type ByCountry  = Record<'fr' | 'tn', PublicUser[]>;
+type Loaded     = Awaited<ReturnType<typeof getUser>>;
+```
+
+**Pourquoi c'est un piège :** `Omit` ne change que le **type**. L'objet contient toujours le mot de passe à l'exécution : c'est au serveur de ne pas l'envoyer.
+
+#### Q21. 🟢 TypeScript `interface` ou `type` : quelle différence pratique, et quand choisir l'un ou l'autre ? {#typescript-interface-type-practical-pick}
+**Réponse :** pour la forme d'un objet, ils font presque pareil. Différences : une `interface` peut être déclarée deux fois et **fusionne** (utile pour étendre les types d'une librairie) et utilise `extends` ; `type` peut aussi nommer des unions, tuples, intersections (`A & B`) et types mappés ou conditionnels. Règle courante : `interface` pour les contrats d'objets destinés à être étendus, `type` pour le reste. La cohérence compte plus que le choix.
+
+**Exemple :**
+
+```ts
+interface User { id: string }
+interface Admin extends User { role: 'admin' }
+interface Window { appVersion: string }          // fusionne avec le Window global
+
+type Status = 'idle' | 'loading' | 'error';      // seul type sait le faire
+type Audited = User & { updatedAt: Date };
+```
+
+#### R3. 🟢 `type` ou `interface` en TypeScript. {#type-interface-typescript}
+**Réponse :** la version courte à dire à voix haute : les deux décrivent des formes ; `interface` s'étend et fusionne ; `type` fait aussi les unions et compositions. Réponse complète : [Q21](#typescript-interface-type-practical-pick).
+
+#### Q22. 🟢 Pourquoi `unknown` est-il considéré plus sûr que `any` en TypeScript ? {#unknown-considered-safer-any-typescript}
+**Réponse :** `any` **désactive** la vérification : tout est permis, même l'absurde. `unknown` accepte n'importe quelle valeur mais ne permet de **rien** en faire avant d'avoir vérifié ce que c'est. Utilisez `unknown` pour les données que vous ne contrôlez pas : JSON analysé, réponse d'API, erreur d'un `catch`.
+
+**Exemple :**
+
+```ts
+function shout(x: any)      { return x.toUpperCase(); }   // compile, plante avec un nombre
+function safeShout(x: unknown) {
+  if (typeof x === 'string') return x.toUpperCase();      // la vérification est obligatoire
+  return '';
+}
+
+try { pay(); }
+catch (e) {                                               // e est unknown en mode strict
+  const message = e instanceof Error ? e.message : 'Unknown error';
+}
+```
+
+**Pourquoi c'est un piège :** `any` se propage en silence : un seul `any` venu de `JSON.parse` rend non vérifié tout ce qui en dérive.
+
+#### Q23. 🟡 Quelles options de `tsconfig` comptent ? {#tsconfig-strict-options}
+**Réponse :** `tsconfig.json` configure le compilateur. La clé est `strict: true`, qui inclut `strictNullChecks` (il faut gérer `null`/`undefined`) et `noImplicitAny`. Aussi utiles : `noUncheckedIndexedAccess` (`array[0]` peut valoir `undefined`), `jsx: "react-jsx"`, et `paths` pour les alias d'import. Vite retire les types **sans les vérifier** : lancez `tsc --noEmit` en CI.
+
+**Exemple :**
+
+```json
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+```
+
+**Pourquoi c'est un piège :** « l'app tourne, donc les types sont bons ». Sans vérification des types en CI, les erreurs de types arrivent en production.
+
+### 5. Les bases de React : JSX, composants, props, listes {#topic-react-basics}
+
+**Pensez-y ainsi :** les composants sont des briques LEGO. On construit de petites briques (un bouton, un prix), on les assemble en plus grandes (une fiche produit) et on les réutilise partout. Les props sont les options choisies quand on prend une brique.
+
+```tsx
+const Price = ({ value }: { value: number }) => <strong>{value} €</strong>;
+const Card = () => <article><h2>Pen</h2><Price value={2} /></article>;
+```
+
+#### Q24. 🟢 Qu'est-ce qu'un composant, et comment les composants se composent-ils avec `children` ? {#component-composition-children}
+**Réponse :** un **composant** est une fonction qui reçoit des **props** et renvoie ce qu'il faut afficher. Son nom commence par une majuscule. On construit les écrans en plaçant des composants les uns dans les autres. La prop spéciale `children` est ce que vous écrivez entre les balises ouvrante et fermante : le composant devient un cadre pour n'importe quel contenu. React préfère cette **composition** à l'héritage.
+
+**Exemple :**
+
+```tsx
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+<Panel title="Your cart">
+  <CartList />
+  <CheckoutButton />
+</Panel>
+```
+
+**Pourquoi c'est un piège :** ne déclarez jamais un composant *à l'intérieur* d'un autre ([S4](#every-keystroke-form-field-loses), le scénario).
+
+#### Q25. 🟢 Qu'est-ce que JSX, et vers quoi compile-t-il réellement ? {#jsx-compile}
+**Réponse :** **JSX** est une syntaxe proche du HTML dans JavaScript. Un outil de build transforme chaque balise en appel de fonction qui renvoie un **objet simple** décrivant ce que vous voulez (type et props). Ce n'est pas un nœud DOM ; React les crée plus tard. D'où les règles : `{ }` contient n'importe quelle expression JavaScript ; on écrit `className` et `htmlFor` ; on renvoie une seule racine (ou un fragment `<>…</>`) ; une balise en minuscule est un élément HTML, en majuscule c'est votre composant.
 
 **Exemple :**
 
@@ -22,36 +696,108 @@ conditionnel n'est que de simples expressions JavaScript, et non une syntaxe de 
 // ce que vous écrivez
 const el = <Button color="blue">Save</Button>;
 
-// ce que le compilateur émet (nouveau JSX transform, React 17+)
+// ce qui est généré (React 17+)
 import { jsx as _jsx } from 'react/jsx-runtime';
-const el = _jsx(Button, { color: 'blue', children: 'Save' });
+const el2 = _jsx(Button, { color: 'blue', children: 'Save' });
 
-// le résultat est un objet simple, pas un nœud DOM
-// { type: Button, props: { color: 'blue', children: 'Save' }, key: null, ... }
-<button />  // minuscule = chaîne de balise HTML 'button'
-<Button />  // majuscule = référence à la variable Button
+// le résultat : { type: Button, props: { color: 'blue', children: 'Save' }, key: null }
 ```
 
-#### Q2. Que sont les hooks, et quel problème ont-ils résolu par rapport aux composants classes ? {#hooks-problem-solve-class-components}
-Les hooks (`useState`, `useEffect`, etc.) permettent à un composant fonction de détenir un état et
-de déclencher des effets de bord sans être une classe — avant les hooks, la logique avec état
-exigeait des composants classes avec `this.state`/`this.setState` et des méthodes de cycle de vie
-(`componentDidMount`, `componentDidUpdate`, `componentWillUnmount`) dispersées dans des méthodes
-séparées même lorsqu'elles implémentaient une seule préoccupation logique (s'abonner dans
-`componentDidMount`, se désabonner dans `componentWillUnmount` — du code lié, éclaté dans la
-classe). Les hooks permettent à cette même préoccupation de vivre au même endroit dans une seule
-fonction et, surtout, d'extraire la logique avec état dans des custom hooks réutilisables — ce que
-les classes ne pouvaient obtenir qu'avec des higher-order components ou des render props, qui
-ajoutaient tous deux des couches d'enrobage dans l'arbre de composants ("wrapper hell").
+**Pourquoi c'est un piège :** `if` et `for` sont des instructions, elles ne vont pas dans `{ }` : utilisez `? :`, `&&` ou `map`.
+
+#### Q26. 🟢 Comment faire un rendu conditionnel ? {#conditional-rendering}
+**Réponse :** avec du JavaScript ordinaire : un `return` anticipé, le ternaire `cond ? a : b`, ou `cond && a`. `null`, `undefined` et les booléens n'affichent rien. Retirer un élément détruit aussi son state ; pour seulement le cacher, utilisez CSS ou `<Activity>` ([Q43](#activity-useeffectevent)).
+
+**Exemple :**
+
+```tsx
+function Orders({ loading, orders }: { loading: boolean; orders: Order[] }) {
+  if (loading) return <Spinner />;
+  return (
+    <>
+      {orders.length === 0 ? <p>No orders yet</p> : <OrderList orders={orders} />}
+      {orders.length > 0 && <ExportButton />}
+    </>
+  );
+}
+```
+
+**Pourquoi c'est un piège :** `{count && <Badge />}` affiche un `0` quand `count` vaut 0, car `0` est une valeur que React affiche. Écrivez `count > 0 && …`.
+
+#### Q27. 🟢 Quelle différence entre props et state, et pourquoi les données ne descendent-elles que dans un sens ? {#props-state-data-flow-down}
+**Réponse :** les **props** sont ce qu'un composant *reçoit* de son parent : en lecture seule. Le **state** est ce qu'un composant *possède* et peut changer ; le changer redessine le composant. Les données **descendent** (parent → enfant) par les props. Pour répondre, l'enfant appelle une fonction fournie par le parent. Ainsi, pour chaque valeur à l'écran, on trouve l'unique composant qui la possède.
+
+**Exemple :**
+
+```tsx
+function Parent() {
+  const [count, setCount] = useState(0);               // possédé par Parent
+  return <Child count={count} onAdd={() => setCount(c => c + 1)} />;
+}
+
+function Child({ count, onAdd }: { count: number; onAdd: () => void }) {
+  // count++;                                          // ne jamais modifier les props
+  return <button onClick={onAdd}>{count}</button>;     // les données descendent, l'événement remonte
+}
+```
+
+**Pourquoi c'est un piège :** copier une prop dans le state crée deux versions de la vérité ([Q41](#copying-prop-local-state-via)).
+
+#### Q28. 🟢 Pourquoi React re-rend-il, et comment les keys affectent-elles la réconciliation d'une liste ? {#react-re-render-keys-affect}
+**Réponse :** un **rendu**, c'est React qui appelle votre composant pour obtenir la nouvelle description. Il a lieu quand le state du composant change, qu'un contexte lu change, ou que son **parent re-rend** (même à props égales). React compare ensuite la nouvelle description avec l'ancienne (**réconciliation**) et ne modifie dans le DOM que ce qui diffère. Dans une liste, la **`key`** dit à React quel élément est lequel d'un rendu à l'autre. Utilisez un identifiant stable issu de vos données.
 
 **Exemple :**
 
 ```jsx
-// Classe : une seule préoccupation (l'abonnement) éclatée entre deux méthodes de cycle de vie
+{items.map((item, index) => <Row key={index} item={item} />)}   // fragile : la position n'est pas l'identité
+{items.map(item => <Row key={item.id} item={item} />)}          // stable
+```
+
+**Pourquoi c'est un piège :** les keys par index semblent correctes jusqu'à ce qu'on supprime ou réordonne : le texte saisi en ligne 1 apparaît alors en ligne 2.
+
+#### R10. 🟡 Quelle différence entre un node, un element et un component React, et à quoi servent les Fragments, les Portals et `forwardRef` ? {#react-node-element-component-fragments-portals-forwardref}
+**Réponse :**
+
+- **Component** : une fonction qui renvoie de l'UI (`Button`).
+- **Element** : l'objet décrivant une utilisation (`<Button />`).
+- **Node** : tout ce que React peut afficher : element, chaîne, nombre, `null`, tableau.
+- **Fragment** (`<>…</>`) : grouper sans balise DOM en plus ; `<Fragment key={…}>` dans les listes.
+- **Portal** (`createPortal`) : afficher ailleurs dans le DOM (une modale dans `body`), tout en gardant contexte et événements comme sur place.
+- **`forwardRef`** : permet au parent d'atteindre le nœud DOM d'un enfant. Depuis React 19, `ref` est une prop normale : inutile dans le nouveau code.
+
+**Exemple :**
+
+```tsx
+function Modal({ children }: { children: React.ReactNode }) {
+  return createPortal(<div role="dialog">{children}</div>, document.body);
+}
+
+// React 19 : ref est une simple prop
+function TextInput({ ref, ...props }: React.ComponentProps<'input'>) {
+  return <input ref={ref} {...props} />;
+}
+```
+
+### 6. State et événements {#topic-state-events}
+
+**Pensez-y ainsi :** le state est un tableau blanc. On ne repeint pas la pièce : on écrit une nouvelle valeur et React photographie à nouveau le tableau. Chaque photo (rendu) montre les valeurs de cet instant.
+
+```tsx
+const [likes, setLikes] = useState(0);
+return <button onClick={() => setLikes(likes + 1)}>{likes}</button>;
+```
+
+#### Q29. 🟢 Que sont les hooks, et quel problème ont-ils résolu par rapport aux composants classe ? {#hooks-problem-solve-class-components}
+**Réponse :** les **hooks** sont des fonctions commençant par `use` qui donnent à un composant fonction une mémoire (`useState`), des effets (`useEffect`) et plus. Avant, il fallait des classes, où une même fonctionnalité (s'abonner puis se désabonner) était éclatée entre plusieurs méthodes de cycle de vie. Avec les hooks, le code lié reste ensemble, et on peut le déplacer dans un **hook personnalisé** réutilisable.
+
+**Exemple :**
+
+```tsx
+// Classe : une préoccupation à deux endroits
 componentDidMount()    { chat.subscribe(this.props.id, this.onMsg); }
 componentWillUnmount() { chat.unsubscribe(this.props.id, this.onMsg); }
 
-// Hooks : la même préoccupation réunie, réutilisable en custom hook
+// Hooks : regroupé et réutilisable
 function useChat(id: string, onMsg: (m: string) => void) {
   useEffect(() => {
     chat.subscribe(id, onMsg);
@@ -60,207 +806,249 @@ function useChat(id: string, onMsg: (m: string) => void) {
 }
 ```
 
-#### Q3. Quelle est la différence entre props et state, et pourquoi les données circulent-elles uniquement "vers le bas" ? {#props-state-data-flow-down}
-Les props sont les entrées qu'un composant *reçoit* de son parent ; le state est une donnée qu'un
-composant *possède* et qui peut changer au fil du temps. Un composant doit traiter ses props comme
-étant en lecture seule — il n'assigne jamais `props.x` — alors qu'il met à jour son propre state
-via le setter (`setX`), qui planifie un re-render. Les données circulent dans un seul sens, du
-parent vers l'enfant, via les props : quand le state d'un parent change, celui-ci refait un rendu
-et passe de nouvelles props vers le bas, et un enfant qui doit influencer le parent le fait en
-appelant une *fonction passée en prop* (`onChange`, `onSelect`). Cela rend le flux de données
-traçable — pour toute valeur à l'écran, on peut remonter l'arbre jusqu'au unique composant qui la
-possède — et c'est la raison pour laquelle "lifting state up" (Q16) est la réponse standard quand
-deux frères ont besoin de la même donnée : déplacer le state vers leur ancêtre commun le plus
-proche et le passer vers le bas. Les erreurs classiques sont de muter en place un objet ou un
-tableau reçu en prop (React voit la même référence, donc les enfants mémoïsés ne se mettent pas à
-jour, Q13) et de dupliquer une prop dans le state (Q17) au lieu d'en dériver.
+#### Q30. 🟢 Comment fonctionnent les événements en React ? {#events-handling}
+**Réponse :** passez une fonction à `onClick`, `onChange`, `onSubmit`… React lui donne un objet événement qui se comporte comme celui du navigateur. Passez la fonction, ne l'appelez pas. `event.preventDefault()` empêche l'action par défaut (un formulaire qui recharge la page) ; `event.stopPropagation()` empêche l'événement de **remonter** (bubbling) vers les parents. En interne, React écoute une fois à la racine et distribue.
 
 **Exemple :**
 
 ```tsx
-function Parent() {
-  const [count, setCount] = useState(0);          // state : appartient à Parent
-  return <Child count={count} onInc={() => setCount(c => c + 1)} />;
-}
-
-function Child({ count, onInc }: { count: number; onInc: () => void }) {
-  // count++;                                      // ne jamais modifier les props
-  return <button onClick={onInc}>{count}</button>; // données vers le bas, événement vers le haut
+function Row({ id, onOpen, onDelete }: Props) {
+  return (
+    <li onClick={() => onOpen(id)}>
+      Order {id}
+      <button onClick={e => { e.stopPropagation(); onDelete(id); }}>Delete</button>
+    </li>
+  );
 }
 ```
 
-#### Q4. `useState` vs `useRef` — quand utiliser l'un ou l'autre ? {#usestate-useref-each}
-`useState` déclenche un re-render quand sa valeur change, et sa valeur est celle avec laquelle
-React fait le rendu au passage suivant — à utiliser pour tout ce qui doit apparaître dans l'UI.
-`useRef` fournit un conteneur mutable (`.current`) qui persiste entre les rendus *sans* déclencher
-de re-render quand il change — à utiliser pour les valeurs que le composant doit mémoriser mais qui
-ne doivent pas piloter le rendu : une référence à un nœud DOM, un ID de timer/interval à nettoyer
-plus tard, ou une "valeur précédente" à comparer. Le piège : utiliser `useRef` pour quelque chose
-qui devrait réellement être dans l'UI (la valeur change mais l'écran ne se met jamais à jour, car
-aucun re-render n'a été déclenché), ou utiliser `useState` pour quelque chose qui n'en a pas besoin
-(provoquant des re-renders inutiles pour une valeur dont le rendu ne dépend jamais réellement).
+**Pourquoi c'est un piège :** `onClick={remove(id)}` s'exécute pendant le rendu, pas au clic. Écrivez `onClick={() => remove(id)}`.
+
+#### Q31. 🟡 Quand le state est-il mis à jour, et qu'est-ce que le batching ? {#state-updates-batching-functional}
+**Réponse :** `setX` ne change pas la variable que vous avez déjà. Il demande à React de **re-rendre** avec la nouvelle valeur. Pendant un rendu, la valeur est un **instantané** figé. React **regroupe** (batching) plusieurs mises à jour faites ensemble en un seul rendu. Quand la valeur suivante dépend de la précédente, passez une fonction : `setX(prev => …)`.
 
 **Exemple :**
 
 ```tsx
-function Stopwatch() {
-  const [elapsed, setElapsed] = useState(0);      // affiché dans l'UI -> state
-  const timerId = useRef<number | undefined>(undefined);                // jamais affiché -> ref (pas de re-render à l'écriture)
-  const start = () => { timerId.current = window.setInterval(() => setElapsed(e => e + 1), 1000); };
-  const stop = () => clearInterval(timerId.current);
-  return <button onClick={elapsed ? stop : start}>{elapsed}s</button>;
-}
+function onClick() {             // count vaut 0
+  setCount(count + 1);
+  setCount(count + 1);
+  console.log(count);            // 0 : toujours l'ancien instantané
+}                                // résultat : 1
+
+function onClickFixed() {
+  setCount(c => c + 1);
+  setCount(c => c + 1);
+}                                // résultat : 2
 ```
 
-#### Q5. Quelle est la différence entre un input de formulaire contrôlé et non contrôlé ? {#controlled-uncontrolled-form-input}
-La valeur d'un input contrôlé est entièrement pilotée par le state React — `<input value={value}
-onChange={e => setValue(e.target.value)} />` — React est l'unique source de vérité, et chaque
-frappe fait un aller-retour via une mise à jour de state et un re-render. Un input non contrôlé
-gère son propre état DOM interne, React ne lisant la valeur courante que lorsque nécessaire (via
-une `ref`, typiquement à la soumission) plutôt qu'à chaque frappe. Les inputs contrôlés sont le
-choix par défaut car ils permettent la validation en temps réel, le formatage conditionnel et le
-maintien de l'UI synchronisée avec le state pendant la saisie ; les inputs non contrôlés évitent le
-coût de re-render à chaque frappe, ce qui compte parfois pour un formulaire réellement grand/complexe
-(voir S5).
+**Pourquoi c'est un piège :** lire le state juste après l'avoir modifié, pour l'envoyer au serveur, envoie l'ancienne valeur. Calculez la nouvelle valeur dans une variable et utilisez-la.
+
+#### R12. 🟡 Comment réinitialiser le state d'un composant, pourquoi ne jamais le muter, et que se passe-t-il dans React à sa mise à jour ? {#react-reset-state-avoid-mutating-state-what-happens-on-update}
+**Réponse :** **réinitialiser :** changez la `key` du composant ; React jette l'ancien et en crée un nouveau. **Ne jamais muter :** React compare avec `Object.is` ; si vous faites un `push` dans le même tableau, c'est « la même valeur » et rien ne se redessine forcément. Créez un nouvel objet ou tableau. **Ce qui se passe :** `setState` planifie un rendu → React appelle le composant → compare l'ancien et le nouvel arbre → **commit** dans le DOM → layout effects → affichage → `useEffect`.
 
 **Exemple :**
 
 ```tsx
-// Contrôlé : le state React est la source de vérité, re-render à chaque frappe
-const [email, setEmail] = useState('');
-<input value={email} onChange={e => setEmail(e.target.value.trim())} />
+setTodos([...todos, todo]);                                  // ajouter
+setTodos(todos.filter(t => t.id !== id));                    // retirer
+setTodos(todos.map(t => t.id === id ? { ...t, done: true } : t)); // en modifier un
+setForm({ ...form, address: { ...form.address, city } });    // imbriqué : copier chaque niveau
 
-// Non contrôlé : le DOM possède la valeur, lue une fois à la soumission
-<form onSubmit={e => { e.preventDefault(); console.log(new FormData(e.currentTarget).get('email')); }}>
-  <input name="email" defaultValue="" />
-</form>
+<ProfileForm key={userId} />                                 // nouvel utilisateur = formulaire neuf
 ```
 
-#### Q6. Quand la logique relève-t-elle d'un gestionnaire d'événement et quand de `useEffect` ? {#logic-belong-event-handler-useeffect}
-Demandez-vous *pourquoi* le code s'exécute. S'il s'exécute parce que **l'utilisateur a fait
-quelque chose** — cliqué, tapé, soumis — il relève du gestionnaire d'événement : c'est le moment où
-la cause est connue, il s'exécute exactement une fois par interaction, et il a accès à l'événement.
-`useEffect` sert à **se synchroniser avec quelque chose d'extérieur à React parce que le composant
-est à l'écran ou parce qu'une valeur rendue a changé** : ouvrir une souscription WebSocket, démarrer
-un timer, récupérer les données qu'un écran doit afficher, installer un listener. L'erreur
-fréquente est d'utiliser un effet comme une chaîne de callbacks — "quand `submitted` passe à true,
-faire un POST du formulaire", ou "quand `items` change, mettre à jour `total`" — ce qui ajoute un
-rendu supplémentaire, masque la vraie cause, et se déclenche à tort en développement car le Strict
-Mode exécute les effets deux fois (S9). Règle pratique tirée du "You might not need an effect" de
-la doc React : si la valeur peut être *calculée à partir des props et du state pendant le rendu*,
-calculez-la (pas de state, pas d'effet) ; si c'est une réponse à une action utilisateur, faites-le
-dans le gestionnaire ; seul ce qui doit rester synchronisé avec un système externe après le rendu
-est un effet — et il a alors besoin d'un cleanup (Q11).
+Pour un state très imbriqué, la librairie `immer` permet d'écrire des mutations sur un brouillon.
 
-**Exemple :**
-
-```tsx
-function Cart({ items }: { items: Item[] }) {
-  const total = items.reduce((s, i) => s + i.price, 0); // dérivé : calculé au rendu, sans state ni effet
-
-  const onSubmit = () => api.post('/orders', items);    // action utilisateur : handler
-
-  useEffect(() => {                                     // synchronisation avec l'extérieur : effet + cleanup
-    const ws = new WebSocket('/stock');
-    return () => ws.close();
-  }, []);
-  return <button onClick={onSubmit}>Pay {total}</button>;
-}
-```
-
-#### Q7. Comment fonctionne le routage côté client dans une SPA React, et qu'est-ce qui doit être dans l'URL ? {#client-side-routing-react-spa}
-**Réponse :** Un routeur (React Router, TanStack Router, ou celui du framework dans Next.js) associe l'URL à un arbre de
-composants via l'History API, sans rechargement complet. Les **routes imbriquées** rendent des layouts avec un
-`<Outlet />` pour les routes enfants, et les **loaders de route** chargent les données en parallèle avant le rendu au
-lieu de cascades de `useEffect`. Mettez dans l'URL tout ce qu'un utilisateur doit pouvoir **mettre en favori, partager
-ou retrouver avec le bouton Retour** : l'identifiant de la ressource courante, les filtres, le tri, la pagination et
-l'onglet sélectionné. Gardez l'état d'UI transitoire (une liste déroulante ouverte) dans le state du composant. Les
-routes protégées redirigent vers le login, mais c'est une fonctionnalité d'UX : l'API doit toujours imposer
-l'autorisation. Le serveur (ou le CDN) doit renvoyer `index.html` pour les chemins inconnus, sinon les liens profonds
-renvoient 404.
-
-**Exemple :**
-
-```tsx
-const router = createBrowserRouter([
-  { path: '/', element: <AppLayout />, children: [
-    { path: 'orders', element: <OrdersPage />, loader: ordersLoader },   // ?status=PAID&page=2
-    { path: 'orders/:id', element: <OrderDetail />, loader: orderLoader },
-  ]},
-]);
-const [params, setParams] = useSearchParams();      // les filtres vivent dans l'URL
-```
-
-### TypeScript
-
-#### Q8. TypeScript `interface` vs `type` — quelle est la différence pratique, et quand choisir l'un plutôt que l'autre ? {#typescript-interface-type-practical-pick}
-Les deux peuvent décrire la forme d'un objet, et pour ce cas courant ils sont largement
-interchangeables. Les différences concrètes : `interface` supporte le declaration merging (déclarer
-deux fois le même nom d'interface fusionne les membres — parfois utile pour étendre les types de
-bibliothèques tierces) et se lit un peu plus naturellement pour étendre d'autres interfaces
-(`interface B extends A`) ; `type` peut représenter des choses qu'une interface ne peut pas — unions
-(`type Status = 'idle' | 'loading' | 'error'`), intersections, mapped types et conditional types.
-La règle pratique sur laquelle la plupart des équipes s'accordent : `interface` pour les formes
-publiques d'objets/props de composants destinées à être étendues, `type` pour les unions, les
-compositions d'utility types et tout ce qui n'est pas une simple forme d'objet — la cohérence au
-sein d'une codebase compte plus que la règle précise choisie.
-
-**Exemple :**
-
-```ts
-interface User { id: string }
-interface Admin extends User { role: 'admin' }   // extends se lit naturellement
-interface Window { appVersion: string }          // fusion de déclarations avec le Window global
-
-type Status = 'idle' | 'loading' | 'error';      // unions : seul type le peut
-type Keys = keyof User;                          // types utilitaires/mappés : type
-type Flags = { [K in Status]: boolean };
-```
-
-## 🟡 Pièges seniors
-
-### Hooks & effets
-
-#### Q9. Quelles sont les Rules of Hooks, et pourquoi un hook ne peut-il pas être appelé conditionnellement ? {#rules-hooks-hook-called-conditionally}
-**Réponse :** Les hooks doivent être appelés dans le même ordre à chaque rendu, et uniquement au
-niveau supérieur d'un composant fonction ou d'un custom hook — jamais dans une condition, une boucle
-ou une fonction imbriquée. C'est parce que React ne suit pas les hooks par nom ; il les suit par
-*ordre d'appel* au sein d'une instance de composant (une liste chaînée interne associée à chaque
-rendu), de sorte que le `useState` du "troisième hook appelé" ne correspond au même morceau de state
-d'un rendu à l'autre que si le troisième hook appelé est toujours le même. Envelopper un appel de
-hook dans `if (condition) { useState(...) }` signifie que, selon les rendus, il est le troisième
-hook ou n'est plus du tout le troisième — React n'a aucun moyen de savoir quel state appartient à
-quel appel, et le décalage corrompt l'association du state pour chaque hook suivant le conditionnel,
-pas seulement pour ce hook.
+#### Q32. 🟡 Quelles sont les règles des hooks, et pourquoi un hook ne peut-il pas être appelé conditionnellement ? {#rules-hooks-hook-called-conditionally}
+**Réponse :** appelez les hooks seulement au **niveau supérieur** d'un composant ou d'un hook personnalisé : jamais dans un `if`, une boucle, une fonction imbriquée ou après un `return` anticipé. React ne connaît pas les hooks par leur nom mais par leur **ordre** : « le 1er state, le 2e state ». Si une condition en saute un, tous les suivants reçoivent les mauvaises données. (`use` est l'exception : [Q62](#react-19-actions-useactionstate-useoptimistic).)
 
 **Exemple :**
 
 ```jsx
 function Profile({ showBio }) {
   if (showBio) {
-    const [bio, setBio] = useState(''); // l'ordre d'appel des hooks dépend désormais d'une prop
+    const [bio, setBio] = useState('');   // faux : l'ordre dépend maintenant d'une prop
   }
-  const [name, setName] = useState(''); // tantôt le 1er hook, tantôt le 2e
-  // ...
+  const [name, setName] = useState('');   // tantôt 1er, tantôt 2e
+}
+// Correction : toujours déclarer, et mettre la condition dans le JSX
+```
+
+**Pourquoi c'est un piège :** cela peut marcher jusqu'au jour où la condition change pendant que la page est ouverte. Activez la règle lint `react-hooks/rules-of-hooks`.
+
+#### Q33. 🟢 `useState` ou `useRef` : quand utiliser chacun ? {#usestate-useref-each}
+**Réponse :** changer un **state** redessine l'écran : pour ce que l'utilisateur voit. Une **ref** (`useRef`) est une boîte `{ current }` qui survit aux rendus et dont la modification ne redessine **rien** : pour un identifiant de minuteur, un nœud DOM, ou une valeur utile seulement dans les gestionnaires.
+
+**Exemple :**
+
+```tsx
+function Stopwatch() {
+  const [elapsed, setElapsed] = useState(0);                 // affiché → state
+  const timer = useRef<number | undefined>(undefined);       // pas affiché → ref
+  const [running, setRunning] = useState(false);
+
+  function toggle() {
+    if (running) clearInterval(timer.current);
+    else timer.current = window.setInterval(() => setElapsed(e => e + 1), 1000);
+    setRunning(!running);
+  }
+  return <button onClick={toggle}>{elapsed}s</button>;
 }
 ```
 
-**Pourquoi c'est un piège :** le code s'exécute souvent sans plantage immédiat, surtout si
-`showBio` ne change jamais réellement au cours d'une session donnée — la corruption dépend du moment
-exact où la condition change entre les rendus, ce qui explique pourquoi c'est facile à introduire et
-difficile à remarquer jusqu'à ce qu'un parcours d'interaction précis le déclenche en production.
+**Pourquoi c'est un piège :** afficher `ref.current` donne un affichage périmé, car rien ne se redessine.
 
-#### Q10. Qu'est-ce qu'une stale closure dans `useEffect`, et en quoi le tableau de dépendances y est-il lié ? {#stale-closure-useeffect-dependency-array}
-**Réponse :** Chaque rendu crée une nouvelle closure sur les valeurs de props/state de ce rendu ;
-une fonction d'effet capture les valeurs qui étaient dans la portée *au moment de la création de
-cette instance d'effet*. Si le tableau de dépendances omet une valeur que l'effet lit, l'effet n'est
-recréé qu'aux rendus où une dépendance *listée* change — donc aux autres rendus, il continue
-d'exécuter la closure de sa dernière création, lisant cette valeur capturée périmée plutôt que la
-valeur courante. La solution n'est pas simplement "ajouter mécaniquement chaque valeur au tableau" —
-il faut comprendre que le tableau contrôle *quand l'effet se ré-exécute avec des valeurs fraîches*,
-et que chaque valeur lue par le corps de l'effet doit généralement y figurer (ou que la logique doit
-être restructurée pour ne plus en avoir besoin, par ex. en utilisant une mise à jour fonctionnelle
-du state `setCount(c => c + 1)` plutôt que de lire `count` directement).
+#### Q34. 🟡 Qu'est-ce que le « prop drilling », et comment choisir entre remonter le state et le colocaliser ? {#prop-drilling-decide-lifting-state}
+**Réponse :** **colocaliser** : gardez le state dans le composant le plus bas qui en a besoin. **Remonter** au parent commun le plus proche seulement quand deux composants doivent le partager. Le **prop drilling** consiste à faire traverser une valeur à des couches qui ne s'en servent pas. Avant d'ajouter une librairie, essayez la **composition** (passer l'élément tout prêt en `children`), puis Context ([Q47](#performance-pitfall-react-context-become)).
+
+**Exemple :**
+
+```jsx
+// Drilling : Layout et Sidebar ne font que transmettre `user`
+<Layout user={user} />  →  <Sidebar user={user} />  →  <Avatar user={user} />
+
+// Composition : ils n'ont pas besoin de connaître `user`
+<Layout sidebar={<Sidebar><Avatar user={user} /></Sidebar>} />
+```
+
+**Pourquoi c'est un piège :** tout remonter « au cas où » re-rend toute l'app et couple des composants sans rapport.
+
+### 7. Formulaires {#topic-forms}
+
+**Pensez-y ainsi :** un input contrôlé est une dictée (React écrit chaque lettre) ; un input non contrôlé est un formulaire papier (on le lit quand l'utilisateur le remet).
+
+```tsx
+<input value={name} onChange={e => setName(e.target.value)} />  // contrôlé
+<input name="name" defaultValue="" />                           // non contrôlé
+```
+
+#### Q35. 🟢 Quelle différence entre un input contrôlé et non contrôlé ? {#controlled-uncontrolled-form-input}
+**Réponse :** **contrôlé** : la valeur vit dans le state React (`value` + `onChange`). On peut valider ou formater pendant la saisie ; chaque frappe re-rend. **Non contrôlé** : la valeur vit dans le DOM ; on la lit à l'envoi avec `FormData` ou une ref. Commencez en non contrôlé pour les formulaires simples ; contrôlez les champs dont vous avez besoin pendant la saisie.
+
+**Exemple :**
+
+```tsx
+// Contrôlé
+const [email, setEmail] = useState('');
+<input type="email" value={email} onChange={e => setEmail(e.target.value)} />
+
+// Non contrôlé : lu une fois
+<form onSubmit={e => {
+  e.preventDefault();
+  const data = new FormData(e.currentTarget);
+  login(String(data.get('email')));
+}}>
+  <label>Email <input type="email" name="email" required /></label>
+  <button>Sign in</button>
+</form>
+```
+
+**Pourquoi c'est un piège :** `value={user?.name}` démarre à `undefined` (non contrôlé) puis devient une chaîne : React avertit. Utilisez `value={user?.name ?? ''}`. Un `value` sans `onChange` donne un champ impossible à remplir.
+
+#### R2. 🟢 Composants contrôlés ou non contrôlés. {#controlled-uncontrolled-components}
+**Réponse :** à dire à voix haute : contrôlé = le state React fait foi, validation facile, plus de rendus ; non contrôlé = le DOM garde la valeur, moins coûteux pour les gros formulaires (React Hook Form fonctionne ainsi). Réponse complète : [Q35](#controlled-uncontrolled-form-input).
+
+#### Q36. 🟡 Comment construire un grand formulaire en React sans problèmes de rendus ni de validation ? {#build-large-form-react-re}
+**Réponse :** utilisez **React Hook Form** : les inputs restent non contrôlés, la saisie ne re-rend pas tout le formulaire. Écrivez les règles une fois sous forme de **schéma** (Zod) : vous obtenez la vérification à l'exécution et le type TypeScript. Affichez les erreurs à la perte de focus ou à l'envoi. Replacez les erreurs `400` du serveur sur les bons champs. Le serveur doit revalider : c'est la seule vérification fiable.
+
+**Exemple :**
+
+```tsx
+const schema = z.object({
+  email: z.email(),
+  age: z.coerce.number().int().min(18),
+});
+
+const { register, handleSubmit, setError, formState: { errors, isSubmitting } } =
+  useForm({ resolver: zodResolver(schema), mode: 'onBlur' });
+
+const onSubmit = async (values: z.infer<typeof schema>) => {
+  const res = await signUp(values);
+  if (res.status === 409) setError('email', { message: 'Already registered' });
+};
+
+<form onSubmit={handleSubmit(onSubmit)}>
+  <input {...register('email')} aria-invalid={!!errors.email} />
+  {errors.email && <p role="alert">{errors.email.message}</p>}
+  <button disabled={isSubmitting}>Sign up</button>
+</form>
+```
+
+**Pourquoi c'est un piège :** un seul objet `useState` pour cinquante champs passe en démo et rame en production. Une validation seulement côté client est contournée par un appel direct à l'API. Les Actions de React 19 couvrent les formulaires simples ([Q62](#react-19-actions-useactionstate-useoptimistic)).
+
+### 8. Effets et refs {#topic-effects}
+
+**Pensez-y ainsi :** le rendu, c'est dessiner un tableau ; un **effet**, c'est brancher quelque chose une fois le tableau accroché (une socket, un minuteur). Tout ce que vous branchez, vous devez le débrancher.
+
+```tsx
+useEffect(() => {
+  const id = setInterval(tick, 1000);   // brancher
+  return () => clearInterval(id);       // débrancher
+}, []);
+```
+
+#### Q37. 🟢 Quel est le cycle de vie d'un composant, et comment `useEffect` l'exprime-t-il ? {#component-lifecycle-mount-update-unmount}
+**Réponse :** un composant est **monté** (apparaît), **mis à jour** (re-rendu) et **démonté** (disparaît). Avec les hooks, pensez « garder ceci synchronisé » plutôt que méthodes de cycle de vie. Le **tableau de dépendances** dit quand resynchroniser :
+
+| Écrit | L'effet s'exécute |
+|---|---|
+| `useEffect(fn)` | après chaque rendu |
+| `useEffect(fn, [])` | après le montage seulement |
+| `useEffect(fn, [a, b])` | après le montage et quand `a` ou `b` changent |
+
+Le **nettoyage** renvoyé s'exécute avant l'exécution suivante et au démontage. En développement, **StrictMode** monte, démonte et remonte pour révéler les nettoyages manquants.
+
+**Exemple :**
+
+```tsx
+useEffect(() => {
+  const room = chat.join(roomId);   // s'exécute pour roomId = 'a'
+  return () => room.leave();        // quitte 'a' avant de rejoindre 'b'
+}, [roomId]);
+```
+
+**Pourquoi c'est un piège :** les dépendances ne sont pas une liste que vous choisissez : c'est chaque prop, state ou valeur locale lue par l'effet.
+
+#### Q38. 🟢 Quand la logique va-t-elle dans un gestionnaire d'événement, et quand dans `useEffect` ? {#logic-belong-event-handler-useeffect}
+**Réponse :** demandez **pourquoi** le code s'exécute. L'utilisateur a fait quelque chose → **gestionnaire d'événement**. Le composant est à l'écran et doit rester synchronisé avec l'extérieur de React (serveur, socket, minuteur, API du navigateur) → **effet**. La valeur se calcule à partir des props ou du state → **calculez-la** pendant le rendu : ni state ni effet.
+
+**Exemple :**
+
+```tsx
+function Cart({ items }: { items: Item[] }) {
+  const total = items.reduce((s, i) => s + i.price, 0);  // calculé
+
+  const order = () => api.post('/orders', items);        // action de l'utilisateur
+
+  useEffect(() => {                                      // monde extérieur
+    const ws = new WebSocket('wss://example.com/stock');
+    return () => ws.close();
+  }, []);
+
+  return <button onClick={order}>Pay {total} €</button>;
+}
+```
+
+**Pourquoi c'est un piège :** « quand `submitted` devient vrai, envoyer le formulaire » dans un effet ajoute un rendu, cache la cause et peut envoyer deux fois.
+
+#### Q39. 🟢 Pourquoi `useEffect` a-t-il besoin d'une fonction de nettoyage, et que se passe-t-il si on l'omet pour un abonnement ? {#useeffect-need-cleanup-function-happens}
+**Réponse :** un effet peut s'exécuter plusieurs fois, et le composant disparaîtra un jour. La fonction qu'il renvoie défait ce qu'il a fait. Sans elle, chaque exécution **ajoute** un minuteur ou un écouteur, et ils continuent tous après la disparition du composant : messages en double, mémoire et batterie gaspillées.
+
+**Exemple :**
+
+```jsx
+useEffect(() => {
+  const onResize = () => setWidth(window.innerWidth);
+  window.addEventListener('resize', onResize);
+  return () => window.removeEventListener('resize', onResize);
+}, []);
+```
+
+**Pourquoi c'est un piège :** démonter un composant n'arrête rien tout seul. Minuteurs, écouteurs et abonnements appartiennent au navigateur, pas à React.
+
+#### Q40. 🟡 Qu'est-ce qu'une stale closure dans `useEffect`, et quel est le lien avec le tableau de dépendances ? {#stale-closure-useeffect-dependency-array}
+**Réponse :** chaque rendu a ses propres variables. La fonction d'un effet voit les variables du rendu qui l'a **créée** ([Q7](#scope-closures)). Si une valeur manque dans les dépendances, l'effet n'est pas recréé et continue de lire l'ancienne. Correction : listez ce que vous lisez, ou supprimez le besoin de le lire (`setCount(c => c + 1)`).
 
 **Exemple :**
 
@@ -269,1978 +1057,2000 @@ function Counter() {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
-    const id = setInterval(() => {
-      console.log(count); // affiche toujours 0 — cette closure a été créée une seule fois, au mount
-    }, 1000);
+    const id = setInterval(() => console.log(count), 1000); // toujours 0
     return () => clearInterval(id);
-  }, []); // `count` manquant — l'effet ne se ré-exécute jamais pour récupérer une closure fraîche
+  }, []);                                                   // correction : [count]
 
   return <button onClick={() => setCount(c => c + 1)}>{count}</button>;
 }
 ```
 
-**Pourquoi c'est un piège :** "il suffit de faire taire l'avertissement `exhaustive-deps`, il est
-bruyant" est l'instinct qui crée ce bug — la règle de lint signale un vrai décalage de valeur
-capturée, et non un faux positif à supprimer, et la supprimer échange un avertissement visible
-contre un bug invisible dépendant du timing.
+**Pourquoi c'est un piège :** faire taire l'avertissement `exhaustive-deps` transforme un avertissement visible en bug de timing invisible.
 
-#### Q11. Pourquoi `useEffect` a-t-il besoin d'une fonction de cleanup, et que se passe-t-il si on l'omet pour une souscription ? {#useeffect-need-cleanup-function-happens}
-**Réponse :** Un effet peut s'exécuter de nombreuses fois au cours de la vie d'un composant (une fois
-par changement du tableau de dépendances) et le composant lui-même finira par être démonté — une
-fonction de cleanup (la fonction retournée par un effet) s'exécute avant la ré-exécution de l'effet
-*et* au démontage du composant, défaisant ce que l'effet avait mis en place. Omettre le cleanup pour
-un `setInterval`, une souscription WebSocket ou un event listener signifie que chaque ré-exécution de
-l'effet empile *un autre* interval/souscription/listener par-dessus les précédents (puisque rien n'a
-jamais démonté l'ancien), et le démontage du composant le laisse tourner indéfiniment en arrière-plan,
-tentant souvent de mettre à jour le state d'un composant qui n'existe plus (un avertissement React
-classique, S3) et gaspillant des ressources pendant toute la durée de vie de la page.
+#### Q41. 🟡 Pourquoi copier une prop dans un state local via `useEffect` est-il un anti-pattern ? {#copying-prop-local-state-via}
+**Réponse :** cela crée **deux sources de vérité**. L'écran s'affiche d'abord avec l'ancienne copie, puis l'effet la met à jour, puis nouveau rendu. Et si l'utilisateur modifiait la copie, une nouvelle prop **écrase** sa saisie. Pour seulement afficher, utilisez la prop. Pour un brouillon modifiable, initialisez le state depuis la prop et donnez une `key` au composant.
 
 **Exemple :**
 
 ```jsx
-useEffect(() => {
-  const id = setInterval(() => ping(), 5000);
-  return () => clearInterval(id); // sans ceci, chaque ré-exécution/démontage empile un interval de plus
-}, [ping]);
-```
+// Anti-pattern
+const [name, setName] = useState(user.name);
+useEffect(() => { setName(user.name); }, [user.name]);
 
-**Pourquoi c'est un piège :** supposer que "le composant est démonté, donc son effet s'est sûrement
-arrêté aussi" — démonter un composant n'annule pas automatiquement les effets de bord créés par ses
-effets ; seule la fonction de cleanup retournée le fait, et l'omettre laisse fuir silencieusement
-timers/souscriptions aussi longtemps que ce qu'ils ont mis en place continue de tourner.
+// Affichage seul
+const title = user.name.toUpperCase();
 
-### Rendu & performance
-
-#### Q12. Pourquoi React refait-il un rendu, et comment les keys affectent-elles la réconciliation d'une liste ? {#react-re-render-keys-affect}
-**Réponse :** Un composant refait un rendu quand son propre state change, quand ses props changent,
-ou quand son parent refait un rendu (par défaut, un re-render du parent se propage à chaque enfant,
-que les props de cet enfant aient réellement changé ou non, sauf si l'enfant est mémoïsé — Q13). Le
-reconciler de React compare (diff) les arbres d'éléments précédent et nouveau pour calculer
-l'ensemble minimal d'opérations DOM réelles nécessaires. Pour une liste, `key` indique au reconciler
-quel élément de la nouvelle liste correspond à quel élément de l'ancienne d'un rendu à l'autre —
-sans key stable et unique (ou pire, en utilisant l'index du tableau comme key pour une liste qui
-est réordonnée/insérée/supprimée), React peut mal identifier quel nœud DOM correspond à quel item
-logique, faisant apparaître le state associé à un item de liste (la valeur saisie dans un input, le
-`useState` interne d'un composant) attaché au mauvais item après un réordonnancement (S14).
-
-**Exemple :**
-
-```jsx
-{items.map((item, index) => (
-  <Row key={index} {...item} /> // index comme key — casse si les items sont réordonnés/insérés/supprimés
-))}
-// vs.
-{items.map(item => (
-  <Row key={item.id} {...item} /> // une identité stable survit correctement au réordonnancement
-))}
-```
-
-**Pourquoi c'est un piège :** les keys basées sur l'index du tableau "fonctionnent" parfaitement pour
-une liste statique en ajout seul, ce qui est exactement pourquoi le bug survit à la code review — il
-n'apparaît que la première fois que la liste est réellement réordonnée ou qu'un item est supprimé
-ailleurs qu'à la fin.
-
-#### Q13. Quand `React.memo` aide-t-il réellement, et pourquoi ne fait-il parfois silencieusement rien ? {#react-memo-help-sometimes-silently}
-**Réponse :** `React.memo` enveloppe un composant pour qu'il saute le re-render si ses props sont
-égales (comparaison shallow) à celles du rendu précédent — il aide pour un composant dont le rendu
-est coûteux (ou dont le sous-arbre l'est) et qui reçoit les mêmes props lors de la plupart des
-re-renders de son parent. Il ne fait silencieusement rien lorsqu'une prop est un nouvel objet,
-tableau ou fonction créé inline à chaque rendu du parent (`<Child data={{ id: 1 }} />` ou
-`<Child onClick={() => ...} />`) — une nouvelle référence à chaque fois signifie que la
-vérification d'égalité shallow échoue toujours, donc `React.memo` compare deux objets différents
-qui ont par hasard un contenu égal et (à juste titre, selon sa comparaison shallow par défaut)
-décide qu'ils sont différents, refaisant le rendu à chaque fois quoi qu'il arrive. La solution est
-de mémoïser ce qui est passé en prop avec `useMemo`/`useCallback` (Q14) à l'endroit où c'est créé,
-et pas seulement d'envelopper l'enfant récepteur — ne mémoïser qu'un côté de cette relation ne sert
-à rien.
-
-**Exemple :**
-
-```jsx
-const Row = React.memo(function Row({ onSelect }) { /* ... */ });
-
-function List({ items }) {
-  return items.map(item => (
-    <Row key={item.id} onSelect={() => select(item.id)} /> // nouvelle fonction à chaque rendu
-  ));
-}
-// La comparaison shallow des props de React.memo voit une référence `onSelect` différente à chaque fois —
-// il refait le rendu de chaque Row à chaque rendu de List, malgré la mémoïsation.
-```
-
-**Pourquoi c'est un piège :** envelopper l'enfant dans `React.memo` donne l'impression d'avoir "fait
-le travail de performance", mais ne mémoïser qu'un côté de la relation parent/enfant ne sert à rien
-si le parent continue de créer de nouvelles références de props — les deux côtés doivent coopérer
-pour que la mémoïsation tienne.
-
-#### Q14. Quel problème `useMemo` et `useCallback` résolvent-ils chacun, et quel est le mauvais usage courant ? {#problem-usememo-usecallback-each-solve}
-**Réponse :** `useMemo` mémoïse une *valeur* calculée, ne la recalculant que lorsque ses
-dépendances changent — utile quand un calcul est réellement coûteux (filtrer/trier un grand
-tableau) et se ré-exécuterait sinon à chaque rendu. `useCallback` mémoïse une *référence de
-fonction* elle-même, de sorte que la même identité de fonction est retournée d'un rendu à l'autre
-tant que ses dépendances ne changent pas — utile spécifiquement quand cette référence de fonction
-est passée à un enfant mémoïsé (`React.memo`, Q13) ou utilisée comme dépendance d'un autre hook,
-puisqu'une nouvelle référence de fonction à chaque rendu annulerait sinon cette mémoïsation. Le
-mauvais usage courant : recourir à l'un ou à l'autre par réflexe sur chaque valeur ou callback "pour
-la performance", alors que pour un calcul peu coûteux ou un composant sans enfants mémoïsés, le
-surcoût de la mémoïsation (la comparaison elle-même, plus la mémoire pour conserver la valeur en
-cache) peut coûter plus cher que le travail de rendu qu'elle devait économiser — profilez avant
-d'optimiser, ne l'appliquez pas comme une habitude par défaut.
-
-**Exemple :**
-
-```jsx
-// Mémoïsation réflexe qui n'aide pas : `items` est petit, le filtrage est peu coûteux.
-const visible = useMemo(() => items.filter(i => i.active), [items]);
-// La mécanique de useMemo (comparaison des dépendances, stockage du cache) peut coûter plus cher que
-// de simplement ré-exécuter un filtre peu coûteux à chaque rendu — profilez avant d'y recourir par défaut.
-```
-
-**Pourquoi c'est un piège :** traiter `useMemo`/`useCallback` comme une habitude de performance par
-défaut plutôt que comme un correctif ciblé pour un coût *mesuré* — sur-mémoïser ajoute un vrai
-surcoût (la comparaison plus le cache) sans bénéfice pour des calculs peu coûteux ou des composants
-sans enfants mémoïsés en aval.
-
-#### Q15. Quel problème `startTransition` / le rendu concurrent résolvent-ils ? {#problem-starttransition-concurrent-rendering-solve}
-**Réponse :** Sans cela, une mise à jour de state qui déclenche un re-render coûteux (filtrer une
-grande liste pendant que l'utilisateur tape dans une barre de recherche) bloque le main thread du
-navigateur jusqu'à la fin de ce rendu, y compris en bloquant la mise à jour de state pilotée par la
-frappe (la mise à jour de la valeur affichée de l'input lui-même) qui l'a déclenché — l'input semble
-laggy parce que le rendu de la partie coûteuse et le rendu du retour immédiat de l'input sont traités
-avec la même urgence synchrone. `startTransition` permet de marquer une mise à jour de state comme
-non urgente ("cela peut être interrompu et terminé un peu plus tard"), de sorte que React peut
-prioriser la mise à jour urgente (l'input reflétant ce qui vient d'être tapé) et différer/interrompre
-la coûteuse, gardant l'UI réactive à la saisie même pendant qu'un gros re-render rattrape son retard
-en arrière-plan.
-
-**Exemple :**
-
-```jsx
-function Search() {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
-
-  function onChange(e) {
-    setQuery(e.target.value);                            // urgent — garder l'input réactif
-    startTransition(() => {
-      setResults(filterBigList(e.target.value));          // non urgent — peut être interrompu
-    });
-  }
+// Brouillon modifiable : nouvel utilisateur = nouveau formulaire
+<EditUser key={user.id} user={user} />
+function EditUser({ user }) {
+  const [name, setName] = useState(user.name);
+  /* ... */
 }
 ```
 
-**Pourquoi c'est un piège :** envelopper la mise à jour de state *de l'input lui-même* dans
-`startTransition` plutôt que celle, coûteuse, qui en est dérivée va totalement à l'encontre du but —
-la mise à jour de l'input doit rester dans la voie urgente ; seule la mise à jour coûteuse et non
-critique doit être différée.
-
-### Gestion d'état
-
-#### Q16. Qu'est-ce que le "prop drilling", et comment choisir entre remonter le state (lifting) et le colocaliser ? {#prop-drilling-decide-lifting-state}
-**Réponse :** Le prop drilling consiste à passer une valeur à travers plusieurs couches de composants
-qui ne l'utilisent pas eux-mêmes, uniquement pour qu'un descendant profondément imbriqué la reçoive —
-chaque composant intermédiaire ajoute une prop inutilisée juste pour la retransmettre. La décision de
-placement du state : garder le state le plus près possible de l'endroit où il est utilisé
-(colocation) par défaut — ne pas remonter le state vers un ancêtre commun "au cas où" quelque chose
-d'autre en aurait besoin un jour. Ne remonter le state que lorsque deux composants frères ou plus ont
-réellement besoin de partager et de rester synchronisés sur la même valeur. Quand le lifting
-imposerait de traverser de nombreuses couches sans rapport, c'est le vrai signal pour recourir au
-Context (pour des valeurs qui changent rarement et sont largement nécessaires, comme le thème/l'auth)
-ou à une bibliothèque de state (pour un state partagé qui change fréquemment) — pas pour continuer à
-faire du drilling manuel, ni pour recourir prématurément à un state global pour quelque chose que
-seuls deux composants proches partagent réellement.
-
-**Exemple :**
-
-```jsx
-function Page({ user }) {                 // n'utilise pas `user` lui-même...
-  return <Layout user={user} />;
-}
-function Layout({ user }) {                // ...celui-ci non plus...
-  return <Sidebar user={user} />;
-}
-function Sidebar({ user }) {               // ...seul celui-ci en a réellement besoin.
-  return <span>{user.name}</span>;
-}
-```
-
-**Pourquoi c'est un piège :** remonter le state par réflexe vers un ancêtre commun "au cas où"
-quelque chose d'autre en aurait besoin un jour ajoute exactement ce coût de drilling pour un besoin
-qui ne se matérialisera peut-être jamais — colocalisez d'abord, et ne remontez que lorsque deux
-frères ont réellement besoin de partager la valeur maintenant.
-
-#### Q17. Pourquoi copier une prop dans un state local via `useEffect` est-il considéré comme un anti-pattern ? {#copying-prop-local-state-via}
-**Réponse :** Cela crée deux sources de vérité pour la même donnée et un vrai bug de synchronisation :
-tout rendu intermédiaire où `props.value` change mais où l'effet n'a pas encore tourné (les effets
-s'exécutent *après* le commit du rendu, pas pendant) affiche le `localValue` périmé ; pire, si
-`localValue` est modifié indépendamment (par ex. des modifications locales avant une sauvegarde), un
-changement de prop ultérieur écrase silencieusement ces modifications locales, ou une modification
-locale est silencieusement écrasée par une mise à jour de prop retardée — et c'est tout un cycle de
-rendu supplémentaire (rendu avec la valeur périmée, l'effet s'exécute, le state se met à jour,
-re-render) pour quelque chose qui pourrait généralement être dérivé directement pendant le rendu
-(`const displayValue = props.value`), sans aucun `useState`/`useEffect`. Quand le state local doit
-réellement diverger d'une prop intentionnellement (un formulaire éditable initialisé depuis une
-prop, pouvant être édité avant la sauvegarde), le pattern accepté est soit un composant entièrement
-non contrôlé avec une prop `key` qui remonte le composant quand la valeur source change (réinitialisant
-proprement le state local), plutôt qu'une synchronisation via effet.
-
-**Exemple :**
-
-```jsx
-// anti-pattern
-const [localValue, setLocalValue] = useState(props.value);
-useEffect(() => { setLocalValue(props.value); }, [props.value]);
-// Une mise à jour de prop qui arrive entre "rendu avec localValue périmé" et "l'effet s'exécute" est
-// visible de l'utilisateur pendant une frame complète, et toute modification locale faite dans cette fenêtre est perdue.
-```
-
-**Pourquoi c'est un piège :** cela semble raisonnable — "garder le state local synchronisé avec la
-prop" — mais introduit un cycle de rendu supplémentaire complet et un vrai risque d'écrasement ; la
-vraie bonne solution (dériver la valeur directement pendant le rendu, ou remonter le composant via une
-`key` liée à la source) n'a besoin d'aucun couple `useState`/`useEffect`, ce qui est l'instinct
-opposé à celui vers lequel ce pattern pousse.
-
-#### Q18. Quand `useReducer` convient-il mieux que `useState` ? {#usereducer-fit-better-usestate}
-**Réponse :** `useReducer` justifie sa structure quand les mises à jour du state impliquent plusieurs
-sous-valeurs liées qui changent ensemble (de sorte qu'une seule action dispatchée peut mettre à jour
-plusieurs champs de façon atomique et cohérente, au lieu de plusieurs appels `setState` séparés qui
-peuvent se désynchroniser si l'un est oublié), quand le prochain state dépend réellement d'une logique
-complexe basée sur le state précédent et l'action (pas seulement "remplacer par cette nouvelle
-valeur"), ou quand la même logique de transition d'état doit être déclenchée depuis de nombreux
-endroits différents (la centraliser sous forme d'actions nommées dans une seule fonction reducer est
-plus facile à raisonner, et à tester isolément, que la même logique dupliquée dans plusieurs
-gestionnaires `onClick` appelant chacun plusieurs `setState`). Pour des morceaux de state simples et
-indépendants, `useState` reste plus simple et plus direct — recourir à `useReducer` par réflexe pour
-un simple toggle booléen est une cérémonie inutile.
-
-**Exemple :**
-
-```jsx
-// Plusieurs appels setState qui peuvent se désynchroniser si un site d'appel en oublie un :
-setLoading(true); setError(null); setData(null);
-
-// Une seule action dispatchée les garde atomiques et cohérents par construction :
-dispatch({ type: 'FETCH_START' });
-```
-
-**Pourquoi c'est un piège :** recourir à `useReducer` pour un seul booléen indépendant est une
-cérémonie inutile — le vrai signal est "ces champs changent-ils ensemble comme une seule transition
-logique", et non simplement "y a-t-il plus d'un morceau de state".
-
-#### Q19. Quel est le piège de performance du Context React, et quand devient-il un vrai problème ? {#performance-pitfall-react-context-become}
-**Réponse :** Chaque composant qui consomme un context via `useContext` refait un rendu à chaque fois
-que la valeur de ce context change — sans moyen intégré de ne souscrire qu'à une partie de la valeur,
-contrairement à une bibliothèque de gestion d'état à granularité fine. Pour un context contenant une
-grande valeur qui change fréquemment (surtout un objet recréé à chaque rendu du provider, comme
-`{ user, theme, settings }` passé inline en `value={{ user, theme, settings }}` — une nouvelle
-identité d'objet à chaque rendu même si les données réelles n'ont pas changé) consommée par de
-nombreux composants dans l'arbre, cela peut déclencher une tempête de re-renders sur de larges
-portions de l'UI pour un seul changement de state, possiblement sans rapport. Mitigations : découper
-le context en providers plus petits et plus ciblés pour qu'un composant ne souscrive qu'à ce dont il a
-réellement besoin, mémoïser l'objet valeur du context lui-même (`useMemo`) pour que l'identité soit
-stable quand les données sous-jacentes n'ont pas changé, ou passer à une bibliothèque de state basée
-sur des selectors (Redux, Zustand) pour un state à la fois volumineux et fréquemment mis à jour, car
-elles permettent de souscrire à une tranche plutôt qu'à la valeur entière.
-
-**Exemple :**
-
-```jsx
-// Nouvelle identité d'objet à chaque rendu, même si user/theme/settings n'ont pas changé :
-<AppContext.Provider value={{ user, theme, settings }}>
-// Chaque consommateur refait un rendu à chaque rendu du parent, quel que soit le champ qu'il lit.
-
-// Corrigé : identité stable sauf si les données sous-jacentes ont réellement changé.
-const value = useMemo(() => ({ user, theme, settings }), [user, theme, settings]);
-<AppContext.Provider value={value}>
-```
-
-**Pourquoi c'est un piège :** "J'utilise Context correctement, les valeurs viennent simplement du
-state" passe à côté du fait que le provider crée *lui-même* un tout nouvel objet valeur à chaque
-rendu s'il n'est pas mémoïsé — Context n'est pas le problème, c'est un objet enveloppe non mémoïsé
-qui lui est passé.
-
-#### Q20. Comment fonctionnent les query keys dans React Query (TanStack Query), et pourquoi sont-elles une source classique de données périmées ou erronées ? {#query-keys-react-query-tanstack}
-**Réponse :** La query key est à la fois l'*identité de cache* **et** le tableau de dépendances du
-fetch : deux composants utilisant la même key partagent un seul résultat en cache et une seule requête
-en vol, et quand la key change la bibliothèque la traite comme une requête différente, allant
-chercher (ou servant le cache de) la nouvelle. La règle est donc : *chaque entrée utilisée par la
-fonction de fetch doit figurer dans la key*. Omettez `page`, un filtre ou un id utilisateur et des
-requêtes différentes entrent en collision sur une même entrée de cache — on affiche les données de la
-page 1 sur la page 2, ou les données d'un tenant à un autre. Trois timers causent la plupart des
-confusions : `staleTime` (combien de temps les données sont considérées fraîches et ne sont pas
-re-fetchées au mount/focus — par défaut `0`, donc elles sont beaucoup re-fetchées), `gcTime` (combien
-de temps les données en cache *inutilisées* sont conservées avant le garbage collection — 5 minutes
-par défaut) et `refetchOnWindowFocus`. Après une mutation, le cache ne sait pas ce qui a changé : il
-faut `invalidateQueries` (par préfixe de key) ou mettre à jour le cache avec `setQueryData`, sinon les
-listes continuent d'afficher d'anciennes valeurs jusqu'à l'expiration de `staleTime`. Structurez les
-keys hiérarchiquement (`["orders", "list",
-{ status, page }]`) pour pouvoir invalider large ou étroit avec un seul appel.
+#### Q42. 🟢 Comment utiliser une ref pour atteindre un élément du DOM ? {#dom-ref-focus-measure}
+**Réponse :** créez une ref et placez-la sur un élément : une fois le DOM mis à jour, `ref.current` est ce nœud. Pour le focus, le scroll, les mesures, la lecture média ou une librairie non React. Lisez-la dans les gestionnaires et les effets, **pas pendant le rendu**. `useImperativeHandle` permet d'exposer une petite API (`{ open() }`) au lieu du nœud entier ; à utiliser rarement.
 
 **Exemple :**
 
 ```tsx
-// Faux : la key ignore `status` et `page` -> chaque filtre partage une seule entrée de cache.
-useQuery({ queryKey: ["orders"], queryFn: () => api.orders({ status, page }) });
+function SearchBox() {
+  const input = useRef<HTMLInputElement>(null);
 
-// Juste : la key contient chaque entrée ; un changement de status/page est une requête différente.
-const ordersKey = (status: string, page: number) => ["orders", "list", { status, page }] as const;
-useQuery({ queryKey: ordersKey(status, page), queryFn: () => api.orders({ status, page }), staleTime: 30_000 });
+  useEffect(() => { input.current?.focus(); }, []);
 
-// Après une mutation, invalider par préfixe pour que chaque liste en cache soit re-fetchée.
-const qc = useQueryClient();
-useMutation({
-  mutationFn: api.cancelOrder,
-  onSuccess: () => qc.invalidateQueries({ queryKey: ["orders"] }),
-});
+  return <input ref={input} type="search" aria-label="Search" />;
+}
 ```
 
-**Pourquoi c'est un piège :** une mauvaise key ne lève pas d'erreur — elle retourne des données
-plausibles d'*une autre* requête, et comme le cache masque le réseau, le bug n'apparaît que sur
-certaines séquences de navigation. Il survit souvent à la review parce que `queryFn` fait une closure
-sur les variables et "a l'air correct" (une règle ESLint, `exhaustive-deps` de
-`@tanstack/eslint-plugin-query`, l'attrape). Voir S22 pour la moitié invalidation.
+**Pourquoi c'est un piège :** modifier via la ref ce que React contrôle (texte, enfants) casse le rendu suivant.
 
-### UI asynchrone & React 19
-
-#### Q21. Qu'est-ce que `Suspense`, et comment permet-il le code splitting ? {#suspense-enable-code-splitting}
-**Réponse :** `Suspense` permet à un arbre de composants d'"attendre" quelque chose (le plus souvent un
-module de composant chargé paresseusement, via `React.lazy(() => import('./HeavyComponent'))`) et
-d'afficher une UI de repli en attendant, sans que la logique de chargement soit passée manuellement
-sous forme de state booléen et de rendu conditionnel. Combiné avec `React.lazy`, c'est le mécanisme
-derrière le code splitting : le code du composant importé paresseusement n'est pas du tout inclus dans
-le bundle JavaScript initial — il est récupéré comme un chunk séparé seulement quand cette partie de
-l'arbre est réellement rendue — ce qui réduit la taille du bundle initial et le temps de chargement
-pour des routes/fonctionnalités qu'une session utilisateur donnée ne visitera peut-être jamais,
-laissant `Suspense` afficher un spinner ou un skeleton pendant la brève fenêtre où ce chunk se
-télécharge.
+#### R1. 🟡 `useEffect` ou `useLayoutEffect`. {#useeffect-uselayouteffect}
+**Réponse :** `useEffect` s'exécute en général **après l'affichage** par le navigateur : il ne retarde pas l'écran ; c'est le choix par défaut. `useLayoutEffect` s'exécute après la mise à jour du DOM mais **avant l'affichage** : uniquement pour mesurer et ajuster la mise en page et éviter un saut visible. Il bloque l'affichage : qu'il reste court.
 
 **Exemple :**
 
-```jsx
-const HeavyEditor = React.lazy(() => import('./HeavyEditor'));
-
-function Page() {
-  return (
-    <Suspense fallback={<Spinner />}>
-      <HeavyEditor />
-    </Suspense>
-  );
-}
-// Le code de HeavyEditor est un chunk séparé, récupéré seulement quand cet arbre le rend réellement.
+```tsx
+useLayoutEffect(() => {
+  const { height } = tooltip.current!.getBoundingClientRect();
+  setPlacement(height > spaceAbove ? 'below' : 'above');   // pas de scintillement
+}, [spaceAbove]);
 ```
 
-**Pourquoi c'est un piège :** envelopper quelque chose dans `Suspense` sans réellement le code-splitter
-via `React.lazy`/`import()` dynamique n'accomplit rien en soi — `Suspense` ne crée qu'une frontière
-d'attente ; le gain de taille de bundle vient entièrement de l'import paresseux, pas de la frontière
-elle-même.
+#### Q43. 🔴 Que sont `<Activity>` et `useEffectEvent` ? {#activity-useeffectevent}
+**Réponse :** deux ajouts de React 19.2. `<Activity mode="hidden">` **cache** une partie de l'UI en conservant son state et son DOM, et arrête ses effets jusqu'à ce qu'elle réapparaisse (idéal pour des onglets). `useEffectEvent` crée une fonction qu'un effet peut appeler pour lire les **dernières** valeurs sans redémarrer quand elles changent.
 
-#### Q22. Que capturent réellement les error boundaries React, et que ne capturent-elles explicitement pas ? {#react-error-boundaries-catch-explicitly}
-**Réponse :** Une error boundary (un composant classe implémentant `static getDerivedStateFromError`
-et/ou `componentDidCatch`, car il n'existe pas d'équivalent en hook) capture les erreurs levées
-pendant le rendu, dans les méthodes de cycle de vie et dans les constructeurs de l'arbre de composants
-en dessous d'elle, remplaçant ce sous-arbre par une UI de repli au lieu de faire planter toute
-l'application. Elle ne capture explicitement **pas** les erreurs dans les gestionnaires d'événements
-(un `try`/`catch` dans le gestionnaire lui-même est le bon outil, puisqu'un gestionnaire d'événement
-qui se déclenche après un rendu réussi ne fait pas partie du processus de rendu de React), le code
-asynchrone (un `.then()`/`await` dans un `useEffect`, un callback `setTimeout` — même raisonnement,
-il s'exécute hors de la phase de rendu que la boundary enveloppe), les erreurs pendant le rendu côté
-serveur, ni les erreurs levées dans le code de rendu du fallback de l'error boundary elle-même.
+**Exemple :**
+
+```tsx
+<Activity mode={tab === 'search' ? 'visible' : 'hidden'}>
+  <SearchPanel />   {/* la recherche saisie survit au changement d'onglet */}
+</Activity>
+
+function Chat({ roomId, theme }: Props) {
+  const onConnected = useEffectEvent(() => toast('Connected', theme)); // toujours le dernier thème
+
+  useEffect(() => {
+    const c = connect(roomId);
+    c.on('open', onConnected);
+    return () => c.close();
+  }, [roomId]);                  // changer de thème ne reconnecte pas
+}
+```
+
+**Pourquoi c'est un piège :** n'appelez un effect event que depuis des effets, ne le mettez jamais dans les dépendances, et ne l'utilisez pas juste pour faire taire le linter.
+
+### 9. Partager logique et state : hooks personnalisés, context, reducer {#topic-sharing}
+
+**Pensez-y ainsi :** un hook personnalisé est une **recette** (chaque cuisinier fait son propre plat) ; un contexte est une **station de radio** (tous ceux qui l'écoutent entendent la même chose).
+
+```tsx
+const online = useOnline();           // recette : logique réutilisable
+const theme = useContext(ThemeContext); // radio : valeur partagée
+```
+
+#### Q44. 🟢 Comment écrire un hook personnalisé ? {#custom-hooks}
+**Réponse :** un **hook personnalisé** est une fonction dont le nom commence par `use` et qui appelle d'autres hooks. Il partage de la **logique**, pas des données : deux composants qui l'appellent ont deux states séparés. Extrayez-en un quand deux composants répètent le même state + effet, ou quand un composant mélange trop de préoccupations.
+
+**Exemple :**
+
+```tsx
+function useLocalStorage<T>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : initial;
+  });
+  useEffect(() => { localStorage.setItem(key, JSON.stringify(value)); }, [key, value]);
+  return [value, setValue] as const;
+}
+
+const [theme, setTheme] = useLocalStorage('theme', 'light');
+```
+
+**Pourquoi c'est un piège :** attendre que deux appels partagent une valeur. Pour cela, utilisez un contexte ou un store.
+
+#### Q45. 🟢 Comment fonctionne Context ? {#context-api-basics}
+**Réponse :** Context transmet une valeur à tout composant sous un **provider**, sans props intermédiaires. Trois étapes : le créer, le fournir, le lire avec `useContext`. Bon pour le thème, la langue, l'utilisateur courant. En React 19, on écrit directement `<ThemeContext value={…}>`.
+
+**Exemple :**
+
+```tsx
+const ThemeContext = createContext<'light' | 'dark'>('light');   // défaut
+
+function App() {
+  return (
+    <ThemeContext value="dark">
+      <Page />            {/* aucune prop theme */}
+    </ThemeContext>
+  );
+}
+
+function Button() {
+  const theme = useContext(ThemeContext);    // 'dark'
+  return <button className={theme}>OK</button>;
+}
+```
+
+**Pourquoi c'est un piège :** le contexte est un moyen de livraison, pas un gestionnaire de state. Et chaque lecteur re-rend quand la valeur change.
+
+#### Q46. 🟢 Quand `useReducer` est-il plus adapté que `useState` ? {#usereducer-fit-better-usestate}
+**Réponse :** un **reducer** est une fonction `(state, action) => nouveauState`. On **dispatch** une action qui dit ce qui s'est passé ; le reducer décide ce qui change. Utile quand plusieurs valeurs changent ensemble, quand l'état suivant a une vraie logique, ou quand plusieurs endroits déclenchent les mêmes transitions. Il est pur, donc facile à tester. Pour un booléen, `useState` suffit.
+
+**Exemple :**
+
+```tsx
+type State = { items: string[]; error: string | null };
+type Action = { type: 'add'; item: string } | { type: 'clear' };
+
+function cartReducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'add':   return { items: [...state.items, action.item], error: null };
+    case 'clear': return { items: [], error: null };
+  }
+}
+
+const [cart, dispatch] = useReducer(cartReducer, { items: [], error: null });
+dispatch({ type: 'add', item: 'Pen' });
+```
+
+**Pourquoi c'est un piège :** muter `state` dans le reducer (`state.items.push`) n'affiche rien.
+
+#### Q47. 🟡 Quel est le piège de performance de React Context, et quand devient-il un vrai problème ? {#performance-pitfall-react-context-become}
+**Réponse :** quand la valeur fournie change, **tous** les composants qui lisent ce contexte re-rendent, même s'ils n'utilisent qu'un champ inchangé. Cela coûte quand la valeur change souvent et a beaucoup de lecteurs. Un objet inline `value={{ user, theme }}` est nouveau à chaque rendu, ce qui aggrave les choses. Corrections : découper en petits contextes, mémoïser la valeur (`useMemo` ou React Compiler), ou utiliser un store avec sélecteurs ([Q59](#decide-context-usereducer-dedicated-state)).
+
+**Exemple :**
+
+```tsx
+// Nouvel objet à chaque rendu → tous les lecteurs re-rendent
+<AppContext value={{ user, theme }}>
+
+// Mieux : des valeurs séparées et stables
+<UserContext value={user}>
+  <ThemeContext value={theme}>
+    <App />
+  </ThemeContext>
+</UserContext>
+```
+
+**Pourquoi c'est un piège :** « le contexte est lent » est trop simple. Il convient très bien aux valeurs qui changent rarement.
+
+#### R11. 🟡 Que sont les higher-order components, les render props, le pattern Flux, et les composants de présentation ou conteneurs ? {#react-hoc-flux-presentational-container}
+**Réponse :**
+
+- **HOC** : une fonction qui prend un composant et en renvoie un enrichi (`withAuth(Page)`).
+- **Render prop** : un composant appelle une fonction que vous lui donnez pour décider quoi afficher.
+- **Flux** : les données circulent dans un sens : action → reducer → store → vue. Redux et `useReducer` le suivent.
+- **Présentation / conteneur** : un composant ne fait que dessiner, un autre charge et détient le state.
+
+Aujourd'hui, les **hooks personnalisés** remplacent la plupart des HOC, render props et conteneurs.
+
+**Exemple :**
+
+```tsx
+const withAuth = <P extends object>(Page: React.ComponentType<P>) => (props: P) =>
+  useUser() ? <Page {...props} /> : <Login />;             // HOC
+
+<List items={users} renderItem={u => <b>{u.name}</b>} />   // render prop
+
+const user = useUser();                                     // la façon moderne
+```
+
+#### Q48. 🔴 À quoi sert `useSyncExternalStore` ? {#usesyncexternalstore}
+**Réponse :** il abonne un composant à des données qui vivent **hors de React** (API du navigateur, store tiers) d'une façon cohérente pendant le rendu concurrent. On lui donne une fonction `subscribe` et une fonction `getSnapshot`. Les librairies de store l'utilisent en interne ; on l'écrit rarement dans le code applicatif.
+
+**Exemple :**
+
+```tsx
+function useOnline() {
+  return useSyncExternalStore(
+    callback => {
+      window.addEventListener('online', callback);
+      window.addEventListener('offline', callback);
+      return () => {
+        window.removeEventListener('online', callback);
+        window.removeEventListener('offline', callback);
+      };
+    },
+    () => navigator.onLine,   // sur le client
+    () => true,               // sur le serveur
+  );
+}
+```
+
+**Pourquoi c'est un piège :** `getSnapshot` doit renvoyer la même valeur tant que rien n'a changé. Renvoyer un nouvel objet à chaque fois boucle à l'infini.
+
+### 10. Styles {#topic-styling}
+
+**Pensez-y ainsi :** chaque élément est un colis : le contenu, le papier bulle (`padding`), le carton (`border`), et l'espace jusqu'au colis suivant (`margin`).
+
+```css
+.card { padding: 16px; border: 1px solid #ddd; margin: 8px; }
+```
+
+#### Q49. 🟢 Que sont le box model, la spécificité et la cascade ? {#css-box-model-specificity}
+**Réponse :** le **box model**, c'est contenu + padding + border + margin. Avec `box-sizing: border-box`, `width` inclut padding et border, ce à quoi on s'attend. Quand deux règles visent le même élément, la plus **spécifique** gagne (style inline > `#id` > `.class` > `balise`) ; à égalité, la dernière gagne. C'est la **cascade**.
+
+**Exemple :**
+
+```css
+*, *::before, *::after { box-sizing: border-box; }
+
+p        { color: black; }
+.warning { color: orange; }   /* bat p */
+#total   { color: red; }      /* bat .warning */
+```
+
+**Pourquoi c'est un piège :** `!important` gagne aujourd'hui et déclenche une guerre demain. Baissez plutôt la spécificité de l'autre règle.
+
+#### Q50. 🟢 Flexbox ou Grid, et comment rendre une page responsive ? {#flexbox-grid-responsive}
+**Réponse :** **Flexbox** dispose les éléments dans **une direction** (ligne ou colonne) : barres d'outils, centrage. **Grid** organise **lignes et colonnes** ensemble : mises en page, galeries. **Responsive** signifie qui s'adapte à l'écran : concevez d'abord pour mobile, puis ajoutez des règles `@media (min-width: …)` ; utilisez des unités relatives (`rem`, `%`, `fr`).
+
+**Exemple :**
+
+```css
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+
+.gallery {                       /* autant de colonnes que possible, sans media query */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.layout { display: grid; }
+@media (min-width: 768px) { .layout { grid-template-columns: 240px 1fr; } }
+```
+
+**Pourquoi c'est un piège :** oublier `<meta name="viewport" content="width=device-width, initial-scale=1">` fait afficher aux téléphones une page de bureau minuscule.
+
+#### Q51. 🟡 Comment choisir une approche de style en React ? {#styling-approaches-css-modules-tailwind}
+**Réponse :**
+
+| Approche | Atout | Attention |
+|---|---|---|
+| CSS simple | rien à installer | les noms globaux se percutent |
+| **CSS Modules** | noms de classes locaux au fichier | plus de fichiers |
+| **Tailwind** (classes utilitaires) | rapide, échelle de design cohérente | longues listes de classes |
+| **CSS-in-JS** (styled-components) | styles selon les props | coût à l'exécution, gênant avec les Server Components |
+| Librairie de composants (MUI, shadcn/ui) | pièces prêtes et accessibles | limites de personnalisation |
+
+Choisissez-en une par projet. Gardez couleurs et espacements en **design tokens** (variables CSS).
+
+**Exemple :**
+
+```tsx
+// Button.module.css → .primary { background: var(--color-brand); }
+import styles from './Button.module.css';
+<button className={styles.primary}>Pay</button>
+
+// Tailwind
+<button className="rounded bg-blue-700 px-4 py-2 text-white">Pay</button>
+
+// style inline : seulement pour les valeurs calculées à l'exécution
+<div style={{ width: `${progress}%` }} />
+```
+
+**Pourquoi c'est un piège :** construire des classes Tailwind dynamiquement (`` `bg-${color}-500` ``) ne marche pas : l'outil ne voit que les noms de classes complets.
+
+### 11. Routage {#topic-routing}
+
+**Pensez-y ainsi :** l'URL est l'adresse d'une pièce de votre app. Donnez l'adresse à un ami : il doit arriver dans la même pièce.
+
+```tsx
+<Route path="/orders/:id" element={<OrderPage />} />
+```
+
+#### Q52. 🟢 Comment fonctionne le routage côté client dans une SPA React, et que mettre dans l'URL ? {#client-side-routing-react-spa}
+**Réponse :** une **SPA** (single-page application) charge une seule page HTML. Un **routeur** (React Router, TanStack Router) lit l'URL et affiche le composant correspondant, via l'API History, sans rechargement. Les **routes imbriquées** partagent un layout via `<Outlet />`. Les **loaders** chargent les données avant le rendu. Mettez dans l'URL ce qui doit être **mis en favori, partagé ou restauré avec Retour** : identifiants, filtres, tri, page. Le serveur doit répondre `index.html` aux chemins inconnus, sinon un rafraîchissement donne un 404.
+
+**Exemple :**
+
+```tsx
+const router = createBrowserRouter([
+  { path: '/', element: <AppLayout />, children: [        // layout avec <Outlet />
+    { path: 'orders', element: <OrdersPage />, loader: ordersLoader },
+    { path: 'orders/:id', element: <OrderDetail /> },
+    { path: '*', element: <NotFound /> },
+  ]},
+]);
+
+const { id } = useParams();                        // /orders/42 → '42'
+const [params, setParams] = useSearchParams();     // ?status=PAID&page=2
+setParams({ status: 'PAID', page: '1' });
+```
+
+**Pourquoi c'est un piège :** une « route protégée » ne fait que cacher un écran. L'API doit quand même vérifier les droits : n'importe qui peut l'appeler.
+
+### 12. Chargement de données et état serveur {#topic-data}
+
+**Pensez-y ainsi :** les données du serveur sont la **photocopie** d'un document conservé ailleurs. Votre copie vieillit ; vous devez décider quand en redemander une fraîche.
+
+```tsx
+const { data, isPending } = useQuery({ queryKey: ['orders'], queryFn: getOrders });
+```
+
+#### Q53. 🟢 Comment charger des données dans un composant, avec états de chargement et d'erreur ? {#fetch-data-in-component}
+**Réponse :** à la main : un effet qui fait le fetch, du state pour le résultat et l'erreur, la vérification `res.ok`, et un `AbortController` pour annuler quand l'entrée change ou que le composant disparaît. Dans une vraie app, utilisez une librairie (React Query, SWR) ou le loader du framework : ils ajoutent cache, déduplication et nouvelles tentatives.
+
+**Exemple :**
+
+```tsx
+function Product({ id }: { id: string }) {
+  const [state, setState] = useState<{ data?: Item; error?: string }>({});
+
+  useEffect(() => {
+    const c = new AbortController();
+    setState({});
+    getJson(`/api/products/${id}`, c.signal)
+      .then(data => setState({ data }))
+      .catch(e => { if (!c.signal.aborted) setState({ error: e.message }); });
+    return () => c.abort();
+  }, [id]);
+
+  if (state.error) return <p role="alert">{state.error}</p>;
+  if (!state.data) return <Spinner />;
+  return <h1>{state.data.name}</h1>;
+}
+```
+
+**Pourquoi c'est un piège :** sans annulation, une réponse lente pour l'ancien identifiant arrive en dernier et écrase la bonne.
+
+#### Q54. 🟢 Qu'apporte React Query (TanStack Query), et comment fonctionnent les mutations ? {#react-query-basics-mutations}
+**Réponse :** il traite les données serveur comme un **cache**. `useQuery` lit : il donne `data`, `isPending`, `error`, partage une seule requête entre composants et recharge quand les données sont périmées. `useMutation` écrit (créer, modifier, supprimer). Après une écriture, on demande au cache de recharger avec `invalidateQueries`.
+
+**Exemple :**
+
+```tsx
+function Todos() {
+  const qc = useQueryClient();
+  const todos = useQuery({ queryKey: ['todos'], queryFn: getTodos });
+
+  const add = useMutation({
+    mutationFn: createTodo,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['todos'] }),
+  });
+
+  if (todos.isPending) return <Spinner />;
+  if (todos.error) return <p>{todos.error.message}</p>;
+  return (
+    <>
+      <ul>{todos.data.map(t => <li key={t.id}>{t.title}</li>)}</ul>
+      <button disabled={add.isPending} onClick={() => add.mutate({ title: 'Milk' })}>Add</button>
+    </>
+  );
+}
+```
+
+**Pourquoi c'est un piège :** copier `data` dans un `useState` le fige : votre copie ne se rafraîchit jamais.
+
+#### Q55. 🟡 Comment fonctionnent les query keys de React Query, et pourquoi sont-elles une source classique de données périmées ou fausses ? {#query-keys-react-query-tanstack}
+**Réponse :** la **query key** est le nom d'une entrée de cache. Même clé = mêmes données, une seule requête. Donc **chaque entrée du fetch doit être dans la clé** ; sinon la page 2 affiche la page 1. `staleTime` = durée pendant laquelle la donnée est considérée fraîche (0 par défaut). `gcTime` = durée de conservation d'une donnée inutilisée (5 minutes par défaut). Structurez les clés du général au précis, pour en invalider plusieurs d'un coup.
+
+**Exemple :**
+
+```tsx
+// Faux : tous les filtres partagent une entrée
+useQuery({ queryKey: ['orders'], queryFn: () => api.orders({ status, page }) });
+
+// Correct
+const orderKeys = {
+  all: ['orders'] as const,
+  list: (status: string, page: number) => ['orders', 'list', { status, page }] as const,
+};
+useQuery({ queryKey: orderKeys.list(status, page), queryFn: () => api.orders({ status, page }), staleTime: 30_000 });
+
+qc.invalidateQueries({ queryKey: orderKeys.all });   // toutes les requêtes de commandes
+```
+
+**Pourquoi c'est un piège :** une mauvaise clé ne lève aucune erreur : elle affiche des données plausibles d'une autre requête, seulement pour certains parcours. La règle lint `@tanstack/eslint-plugin-query` le détecte.
+
+#### Q56. 🟡 Comment pousser des données en direct vers une app React : polling, SSE ou WebSocket ? {#websocket-sse-polling}
+**Réponse :**
+
+- **Polling** : redemander toutes les N secondes. Le plus simple ; un peu de retard et de gaspillage.
+- **SSE** (Server-Sent Events) : une longue réponse HTTP, serveur → client, qui se reconnecte seule. Notifications, progression.
+- **WebSocket** : connexion permanente dans les deux sens. Chat, collaboration.
+
+Dans tous les cas, ouvrez dans un effet, fermez dans le nettoyage, et à la reconnexion rechargez ce qui a été manqué.
+
+**Exemple :**
+
+```tsx
+useQuery({ queryKey: ['job', id], queryFn: () => getJob(id), refetchInterval: 5000 }); // polling
+
+useEffect(() => {
+  const events = new EventSource('/api/notifications');                               // SSE
+  events.onmessage = () => qc.invalidateQueries({ queryKey: ['notifications'] });
+  return () => events.close();
+}, [qc]);
+```
+
+**Pourquoi c'est un piège :** supposer que la connexion ne tombe jamais. Les téléphones changent de réseau sans arrêt.
+
+#### Q57. 🔴 Concevez une couche d'accès aux données typée avec des génériques TypeScript, avec une vraie gestion d'erreurs. {#design-typed-api-client-data}
+**Réponse :** une seule fonction fait les requêtes pour tout le monde. Elle vérifie `res.ok`, puis **valide le JSON avec un schéma** (Zod) : les types TypeScript seuls ne prouvent rien sur la réponse d'un serveur. Elle renvoie une **union discriminée** ([Q72](#prefer-discriminated-union-several-boolean)) pour que l'appelant traite chaque échec. Chaque endpoint tient ensuite en une ligne.
+
+**Exemple :**
+
+```ts
+type Result<T> =
+  | { status: 'ok'; data: T }
+  | { status: 'http-error'; code: number }
+  | { status: 'invalid' }
+  | { status: 'network-error' };
+
+async function api<T>(url: string, schema: z.ZodType<T>, init?: RequestInit): Promise<Result<T>> {
+  try {
+    const res = await fetch(url, init);                       // rejeté seulement en cas d'échec réseau
+    if (!res.ok) return { status: 'http-error', code: res.status };
+    const parsed = schema.safeParse(await res.json().catch(() => undefined));
+    return parsed.success ? { status: 'ok', data: parsed.data } : { status: 'invalid' };
+  } catch {
+    return { status: 'network-error' };
+  }
+}
+
+const User = z.object({ id: z.string(), name: z.string() });
+const getUser = (id: string) => api(`/users/${id}`, User);    // Result<{ id: string; name: string }>
+```
+
+Avec React Query, faites un `throw` en cas d'échec dans `queryFn`, pour que les nouvelles tentatives et `error` fonctionnent.
+
+**Pourquoi c'est un piège :** `const user = (await res.json()) as User` a l'air typé et ne vérifie rien.
+
+### 13. Librairies d'état client {#topic-state-libraries}
+
+**Pensez-y ainsi :** les props, c'est passer un mot à son voisin ; un store, c'est un panneau d'affichage dans le hall que tout le monde peut lire, chacun ne surveillant que sa ligne.
+
+```tsx
+const count = useCart(s => s.items.length);
+```
+
+#### Q58. 🟢 À quoi ressemblent Redux Toolkit et Zustand ? {#redux-toolkit-zustand-basics}
+**Réponse :** les deux gardent le state dans un **store** hors des composants ; un composant lit une tranche avec un **sélecteur** et ne re-rend que si elle change. **Redux Toolkit** (le Redux moderne) a des slices, des actions et d'excellents devtools : bon pour les grandes équipes. **Zustand** est un petit store à base de hooks avec peu de code.
+
+**Exemple :**
+
+```ts
+// Zustand
+const useCart = create<{ items: Item[]; add: (i: Item) => void }>()(set => ({
+  items: [],
+  add: item => set(s => ({ items: [...s.items, item] })),
+}));
+const add = useCart(s => s.add);
+
+// Redux Toolkit
+const cartSlice = createSlice({
+  name: 'cart',
+  initialState: { items: [] as Item[] },
+  reducers: {
+    added: (state, action: PayloadAction<Item>) => { state.items.push(action.payload); }, // Immer : sans danger
+  },
+});
+const count = useSelector((s: RootState) => s.cart.items.length);
+dispatch(cartSlice.actions.added(item));
+```
+
+**Pourquoi c'est un piège :** un sélecteur qui construit un nouveau tableau ou objet à chaque fois (`s => s.items.filter(…)`) re-rend à chaque changement.
+
+#### Q59. 🟡 Comment choisir entre Context + `useReducer` et une librairie dédiée (Redux, Zustand, React Query) ? {#decide-context-usereducer-dedicated-state}
+**Réponse :** demandez d'abord **de quel type de state** il s'agit.
+
+| State | Outil |
+|---|---|
+| Utilisé par un seul composant | `useState` |
+| Partagé par des voisins | le remonter |
+| Vient du serveur | React Query / SWR / loader du framework |
+| Doit survivre à un lien ou un rafraîchissement | l'URL |
+| Change rarement, lu partout (thème, utilisateur) | Context |
+| Côté client, volumineux, change souvent | Zustand ou Redux |
+
+**Exemple :**
+
+```tsx
+const { data: orders } = useQuery({ queryKey: ['orders'], queryFn: getOrders }); // serveur
+const [cart, dispatch] = useReducer(cartReducer, initialCart);                    // petit state client
+const count = useCart(s => s.items.length);                                       // state partagé très sollicité
+```
+
+**Pourquoi c'est un piège :** mettre les données serveur dans un store global oblige à réécrire à la main cache, rechargement et erreurs. Nommez la contrainte qui motive le choix, pas votre librairie préférée.
+
+### 14. Erreurs, Suspense et React 19 {#topic-errors-suspense}
+
+**Pensez-y ainsi :** les boundaries sont des portes coupe-feu. `Suspense` est le panneau « veuillez patienter » ; une error boundary empêche l'incendie d'une pièce de brûler tout l'immeuble.
+
+```tsx
+<ErrorBoundary><Suspense fallback={<Spinner />}><Reviews /></Suspense></ErrorBoundary>
+```
+
+#### Q60. 🟡 Qu'attrapent réellement les error boundaries React, et qu'est-ce qui leur échappe ? {#react-error-boundaries-catch-explicitly}
+**Réponse :** une **error boundary** affiche un repli au lieu de faire planter toute l'app quand quelque chose **en dessous lève une erreur pendant le rendu**, dans une méthode de cycle de vie ou un constructeur. Elle n'attrape **pas** : les gestionnaires d'événements, le code asynchrone (`setTimeout`, promesses), le rendu côté serveur, ni ses propres erreurs. Ce doit être un composant classe (ou utilisez le paquet `react-error-boundary`).
 
 **Exemple :**
 
 ```jsx
 class ErrorBoundary extends React.Component {
-  static getDerivedStateFromError(error) { return { hasError: true }; }
-  render() { return this.state.hasError ? <Fallback /> : this.props.children; }
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { reportError(error); }          // envoyer au monitoring
+  render() { return this.state.failed ? <p>Something went wrong</p> : this.props.children; }
 }
 
-function Button() {
-  const onClick = () => { throw new Error('boom'); }; // NON capturée par une ErrorBoundary au-dessus
-  return <button onClick={onClick}>Click</button>;
-}
+<button onClick={() => { throw new Error('boom'); }} />     // NON attrapé : utiliser try/catch
 ```
 
-**Pourquoi c'est un piège :** supposer qu'une error boundary enveloppant toute l'application est un
-filet de sécurité pour *n'importe quelle* erreur non capturée — les gestionnaires d'événements et les
-callbacks asynchrones s'exécutent hors de la phase de rendu que la boundary observe, ils ont donc
-besoin de leur propre `try`/`catch` quelle que soit la hauteur dans l'arbre où se trouve une boundary.
+**Pourquoi c'est un piège :** une seule boundary autour de l'app n'est pas un filet pour tout. Placez-en une autour de chaque zone indépendante, et gérez vous-même les erreurs des gestionnaires.
 
-#### Q23. Que changent les Actions, `useActionState`, `useOptimistic` et `use` de React 19 dans le code de formulaires et de data-fetching, et où sont les pièges ? {#react-19-actions-useactionstate-useoptimistic}
-**Réponse :** React 19 fait de la boucle "soumettre, afficher pending, afficher l'erreur, mettre à
-jour l'UI" une primitive intégrée au lieu de flags `useState` écrits à la main. Une **Action** est une
-fonction (sync ou async) passée à `<form action={...}>` ou exécutée dans `startTransition` ; React
-suit son état pending, réinitialise les champs non contrôlés en cas de succès et garde l'UI réactive
-pendant son exécution. `useActionState` enveloppe une action et retourne `[state, formAction,
-isPending]`, de sorte que l'erreur/le résultat retourné et le flag pending viennent d'un seul endroit.
-`useOptimistic` permet d'afficher immédiatement le résultat *attendu* pendant que l'action est en
-vol ; React écarte la valeur optimiste et affiche le vrai state quand la transition se termine — y
-compris en faisant automatiquement un rollback si l'action lève une exception. `use(promise)` lit une
-promise pendant le rendu (suspendant jusqu'à sa résolution, donc elle fonctionne avec `Suspense` et
-les error boundaries) et `use(context)` peut être appelé conditionnellement, contrairement à
-`useContext`. Les pièges : (1) la valeur optimiste n'est **valide que pendant la durée de la
-transition** — si vous n'attendez pas (await) la vraie mutation *dans* l'action, elle revient
-instantanément en arrière ; (2) une promise passée à `use` doit être **stable entre les rendus**
-(créée dans un parent/loader ou mise en cache) — la créer inline pendant le rendu lance une nouvelle
-requête à chaque rendu et boucle indéfiniment ; (3) les actions se résolvent *séquentiellement* par
-formulaire/transition, donc une action lente retarde les suivantes ; (4) `useFormStatus` ne lit le
-statut que du `<form>` *parent*, il doit donc vivre dans un composant enfant.
+#### Q61. 🟢 Qu'est-ce que `Suspense`, et comment permet-il le code splitting ? {#suspense-enable-code-splitting}
+**Réponse :** `Suspense` affiche un repli tant que quelque chose en dessous n'est **pas prêt**. Avec `React.lazy`, le code d'un composant est placé dans un fichier séparé (**chunk**) téléchargé seulement à sa première apparition : le premier chargement s'allège. Les frameworks et librairies utilisent aussi Suspense pour les données.
 
 **Exemple :**
 
 ```tsx
-function AddTodo({ todos, addTodo }: { todos: Todo[]; addTodo: (title: string) => Promise<Todo> }) {
-  const [optimisticTodos, addOptimistic] = useOptimistic(
-    todos,
-    (current, title: string) => [...current, { id: crypto.randomUUID(), title, pending: true }],
+const Editor = lazy(() => import('./Editor'));     // chunk séparé
+
+function Page() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Edit</button>
+      {open && (
+        <Suspense fallback={<Spinner />}>
+          <Editor />                                  {/* téléchargé maintenant */}
+        </Suspense>
+      )}
+    </>
   );
+}
+```
+
+**Pourquoi c'est un piège :** `Suspense` seul ne découpe rien, et il ne **voit pas** un `fetch` fait dans un effet. Déclarez `lazy` hors du composant.
+
+#### Q62. 🔴 Que changent les Actions de React 19, `useActionState`, `useOptimistic` et `use`, et où sont les pièges ? {#react-19-actions-useactionstate-useoptimistic}
+**Réponse :** ils intègrent « envoi → attente → erreur → mise à jour » à React.
+
+- **Action** : une fonction async donnée à `<form action={…}>` ou `startTransition` ; React suit son exécution.
+- `useActionState(fn, initial)` → `[state, action, isPending]`.
+- `useFormStatus()` : un enfant du formulaire lit « est-ce en cours ? ».
+- `useOptimistic` : afficher tout de suite le résultat attendu ; retour au state réel à la fin de l'action.
+- `use(promesse ou contexte)` : la lire pendant le rendu ; suspend tant que la promesse est en attente, et peut être appelé dans un `if`.
+
+**Exemple :**
+
+```tsx
+function AddTodo({ todos, addTodo }: { todos: Todo[]; addTodo: (t: string) => Promise<void> }) {
+  const [optimistic, addOptimistic] = useOptimistic(todos,
+    (current, title: string) => [...current, { id: 'temp', title }]);
 
   async function action(formData: FormData) {
-    const title = String(formData.get("title"));
-    addOptimistic(title);            // affiché immédiatement
-    await addTodo(title);            // doit être attendu dans l'action, sinon retour arrière immédiat
-  }                                  // en cas d'exception, l'item optimiste disparaît automatiquement
+    const title = String(formData.get('title'));
+    addOptimistic(title);       // visible tout de suite
+    await addTodo(title);       // attendre avec await, sinon l'élément disparaît aussitôt
+  }
 
   return (
     <form action={action}>
       <input name="title" required />
-      <button>Add</button>
-      <ul>{optimisticTodos.map(t => <li key={t.id} style={{ opacity: t.pending ? 0.5 : 1 }}>{t.title}</li>)}</ul>
+      <SubmitButton />
+      <ul>{optimistic.map(t => <li key={t.id}>{t.title}</li>)}</ul>
     </form>
   );
 }
+const SubmitButton = () => <button disabled={useFormStatus().pending}>Add</button>;
 
-// Piège avec use() : une nouvelle promise à chaque rendu -> suspend, résout, re-render, nouvelle promise ...
-function Profile({ id }: { id: string }) {
-  const user = use(fetch(`/api/users/${id}`).then(r => r.json()));   // faux : non stable
-  return <h1>{user.name}</h1>;
-}
+// use() : la promesse doit être stable (créée par un parent, un framework ou un cache)
+const user = use(userPromise);     // bon
+const bad = use(fetch('/me'));     // nouvelle promesse à chaque rendu : ne finit jamais
 ```
 
-**Pourquoi c'est un piège :** les nouvelles API ressemblent à du sucre mais changent *l'endroit* où
-vit le state. Les développeurs gardent leurs flags `useState` `isLoading`/`error` et se retrouvent
-avec deux sources de vérité, oublient que le state optimiste est transitoire (l'UI revient en arrière
-d'un coup quand la mutation n'est pas attendue), ou créent la promise pour `use` inline et produisent
-une boucle de suspend infinie. Notez aussi que l'UI optimiste est une *prédiction* : le serveur peut
-la rejeter ou retourner un id différent, il faut donc réconcilier avec la vraie réponse (S19).
+**Pourquoi c'est un piège :** garder vos anciens drapeaux `isLoading` à côté crée deux vérités. Une valeur optimiste est une **supposition** : le serveur peut la refuser.
 
-### TypeScript
+### 15. Rendu et performance {#topic-performance}
 
-#### Q24. Donnez un cas d'usage pratique des generics TypeScript dans une codebase React. {#practical-case-typescript-generics-react}
-**Réponse :** Un hook de data-fetching typé est l'exemple canonique : `function useApi<T>(url: string):
-{ data: T | null; loading: boolean; error: Error | null }` permet à chaque site d'appel d'obtenir une
-inférence de types complète pour sa forme de réponse spécifique (`useApi<User>('/api/user')` donne à
-`data` le type `User | null`) sans écrire un hook séparé par endpoint ni perdre la sûreté de typage
-avec un wrapper de fetch générique typé `any`. Les composants génériques suivent la même idée — un
-composant réutilisable `<Select<T>>` ou `<List<T>>` typé selon le type d'item qu'on lui donne, de
-sorte que les consommateurs obtiennent une autocomplétion et une vérification de types correctes sur
-`onSelect: (item: T) => void` quel que soit le `T` à chaque site d'appel, sans que le composant ait
-besoin de connaître à l'avance tous les types qu'il pourrait un jour afficher.
+**Pensez-y ainsi :** un re-rendu, c'est relire une recette, pas recuisiner. Lire ne coûte pas cher ; inquiétez-vous seulement si la recette est énorme ou relue des centaines de fois par seconde.
+
+```tsx
+const visible = useMemo(() => bigList.filter(matches), [bigList, matches]);
+```
+
+#### Q63. 🟡 Que se passe-t-il pendant le render et le commit, et qu'est-ce que le virtual DOM ? {#render-commit-virtual-dom}
+**Réponse :** **render** : React appelle les composants et construit un arbre d'objets (souvent appelé **virtual DOM**). **Diff** : il le compare au précédent ; un type d'élément différent remplace tout le sous-arbre, le même type est mis à jour ; les keys associent les éléments de liste. **Commit** : il applique les changements au vrai DOM. En interne (**Fiber**), le rendu est découpé en petites unités interruptibles. Le rendu doit donc être **pur** : mêmes entrées, même sortie, aucun effet de bord.
 
 **Exemple :**
 
 ```tsx
-function useApi<T>(url: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    fetch(url).then(r => r.json()).then((d: T) => { setData(d); setLoading(false); });
-  }, [url]);
-  return { data, loading };
-}
+// Impur : modifie quelque chose à l'extérieur pendant le rendu
+let nextId = 0;
+function Row() { return <li id={`row-${nextId++}`} />; }   // différent à chaque rendu
 
-const { data } = useApi<User>('/api/user'); // data: User | null, entièrement inféré
+// Pur
+function Row2() { const id = useId(); return <li id={id} />; }
 ```
 
-**Pourquoi c'est un piège :** écrire ce hook avec `any` au lieu d'un paramètre de type générique
-"fonctionne" de la même façon à chaque site d'appel jusqu'à ce qu'un appelant déstructure un champ
-qui n'existe pas — la version générique attrape ce décalage à la compilation ; `any` n'attrape rien
-du tout.
+**Pourquoi c'est un piège :** « un re-rendu reconstruit le DOM » est faux. Si rien ne diffère, le DOM n'est pas touché.
 
-#### Q25. Pourquoi préférer une discriminated union à plusieurs flags booléens pour modéliser l'état d'une requête ? {#prefer-discriminated-union-several-boolean}
-**Réponse :** Avec des booléens séparés (`isLoading`, `isError`, `data`, `error`), le système de types
-autorise des combinaisons impossibles (`isLoading: true, isError: true` simultanément, ou `data`
-présent alors que `isLoading` est aussi true) — rien n'empêche cet état invalide d'être construit, et
-chaque consommateur doit se prémunir défensivement contre des combinaisons qui ne devraient pas se
-produire mais le peuvent techniquement. Une discriminated union rend les états invalides réellement
-non représentables : on ne peut être que dans exactement une des formes listées à la fois, et le
-narrowing sur `status` dans un `switch` donne un accès type-safe à `data` uniquement dans la branche
-`success` et à `error` uniquement dans la branche `error` — le compilateur impose les vraies
-transitions valides de la machine à états au lieu que le code doive l'imposer manuellement partout où
-l'état est lu.
-
-**Exemple :**
-
-```ts
-// fragile
-{ isLoading: boolean; isError: boolean; data: User | null; error: string | null }
-// vs discriminated union
-type RequestState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success'; data: T }
-  | { status: 'error'; error: string };
-```
-
-**Pourquoi c'est un piège :** modéliser l'état d'une requête avec plusieurs booléens indépendants
-semble naturel — chaque nouvel état paraît ne demander qu'un flag de plus — mais rien n'empêche ces
-flags d'être positionnés dans des combinaisons qui devraient être impossibles, et chaque consommateur
-finit par se prémunir défensivement contre des états que le système de types aurait dû exclure
-entièrement.
-
-#### Q26. Pourquoi `unknown` est-il considéré comme plus sûr que `any` en TypeScript ? {#unknown-considered-safer-any-typescript}
-**Réponse :** `any` exclut totalement une valeur de la vérification de types — on peut appeler
-n'importe quelle méthode, accéder à n'importe quelle propriété, la passer n'importe où, et le
-compilateur autorise tout cela sans erreur, même des opérations absurdes, réintroduisant
-silencieusement exactement la classe d'erreurs de type à l'exécution que TypeScript existe pour
-attraper. `unknown` accepte lui aussi n'importe quelle valeur qui lui est assignée, mais le
-compilateur *refuse* de vous laisser en faire quoi que ce soit (appeler une méthode, accéder à une
-propriété, la passer à un paramètre typé) tant que vous n'avez pas d'abord restreint son type — via
-un type guard, une vérification `typeof`/`instanceof`, ou une assertion explicite. Cela fait de
-`unknown` le bon type pour ce qui est réellement inconnu à la frontière (un payload JSON parsé, une
-réponse d'API externe, l'erreur d'un bloc `catch`) — il force l'étape de narrowing/validation
-(scénario S16) plutôt que de laisser une valeur non vérifiée circuler silencieusement dans le reste
-de la codebase comme si elle était entièrement fiable.
-
-**Exemple :**
-
-```ts
-function handle(x: any) { x.toUpperCase(); }   // compile — plante à l'exécution si x n'est pas une string
-function handleSafe(x: unknown) {
-  if (typeof x === 'string') x.toUpperCase();  // le compilateur impose d'abord cette vérification
-}
-```
-
-**Pourquoi c'est un piège :** `any` "ressemble" à un type normal parce que TypeScript ne s'en plaint
-jamais — ce silence est précisément le danger ; `unknown` porte le même manque d'information de type
-initiale mais force l'étape de narrowing avant que toute opération soit autorisée à compiler.
-
-#### Q27. Qu'apportent respectivement `as const`, `satisfies` et une vérification exhaustive avec `never` en TypeScript ? {#const-satisfies-exhaustive-never-check}
-**Réponse :** Ce sont trois outils pour conserver des *types littéraux précis* sans renoncer à la
-vérification. **`as const`** fige un littéral : `["draft", "sent"] as const` a le type
-`readonly ["draft", "sent"]` au lieu de `string[]`, et on peut en dériver une union
-(`typeof STATUSES[number]`) pour que la liste des valeurs et le type ne divergent jamais.
-**`satisfies`** valide qu'une expression *est conforme* à un type sans l'*élargir* à ce type : avec
-une annotation de type (`const routes: Record<string, Route> = ...`) on perd les clés spécifiques et
-les valeurs littérales ; avec `satisfies` on obtient toujours une erreur pour une mauvaise forme,
-mais `routes.home` conserve son type exact et les fautes de frappe dans les clés sont toujours
-attrapées. Une **vérification exhaustive `never`** (une branche `default` qui assigne la valeur à
-`never`) fait échouer le compilateur quand un nouveau membre est ajouté à une union et qu'un `switch`
-oublie de le gérer — transformant "on a oublié le nouveau statut quelque part" d'un bug de production
-en une erreur de compilation. Piège connexe : un `enum` TypeScript est un objet runtime (les enums
-numériques acceptent même n'importe quel nombre), donc pour la plupart du code applicatif une union de
-string littérales dérivée d'un tableau `as const` est plus légère et plus sûre.
-
-**Exemple :**
-
-```ts
-const STATUSES = ["draft", "sent", "paid"] as const;
-type Status = typeof STATUSES[number];               // "draft" | "sent" | "paid"
-
-const labels = {
-  draft: "Draft",
-  sent: "Sent",
-  paid: "Paid",
-} satisfies Record<Status, string>;                  // erreur si un statut manque ou est mal orthographié
-labels.paid;                                          // typé chaîne "Paid", pas juste string
-
-function assertNever(x: never): never {
-  throw new Error(`Unhandled variant: ${JSON.stringify(x)}`);
-}
-
-function color(s: Status): string {
-  switch (s) {
-    case "draft": return "gray";
-    case "sent": return "blue";
-    case "paid": return "green";
-    default: return assertNever(s);                  // ajouter "void" à STATUSES casse le build ici
-  }
-}
-```
-
-**Pourquoi c'est un piège :** sans ces outils, le code compile avec un `string` large, une annotation
-qui efface les littéraux, ou un `switch` avec un fall-through silencieux — et le cas manquant se
-manifeste par un badge vide ou `undefined` en production. `as const` est aussi superficiel dans son
-*intention* : il rend l'objet en lecture seule uniquement à la compilation, il n'est pas figé à
-l'exécution (`Object.freeze` est l'outil runtime).
-
-### Formulaires & accessibilité
-
-#### Q28. Comment construire un grand formulaire React sans problèmes de re-rendu ni de validation ? {#build-large-form-react-re}
-**Réponse :** Au-delà de quelques champs, utilisez une bibliothèque de formulaires comme **React Hook Form** : elle
-garde les champs majoritairement **non contrôlés** et les enregistre via des refs, donc la saisie ne re-rend pas tout
-le formulaire. Définissez la validation une seule fois sous forme de **schéma** (Zod, Yup) et dérivez-en à la fois le
-contrôle à l'exécution et le type TypeScript ; partagez le schéma avec le backend s'il est aussi en TypeScript, sinon
-reproduisez ses règles avec Bean Validation côté serveur, qui reste la source de vérité. Affichez les erreurs de champ
-au blur ou à la soumission, pas à chaque frappe. Reportez les erreurs de validation serveur (400 avec détail par
-champ) sur les champs. Ne désactivez le bouton d'envoi que pendant la soumission, et rendez la soumission idempotente.
-Avec React 19, les formulaires simples peuvent utiliser les Actions et `useActionState` (voir Q23).
-
-**Exemple :**
-
-```tsx
-const schema = z.object({ email: z.string().email(), age: z.coerce.number().int().min(18) });
-type FormValues = z.infer<typeof schema>;
-
-const { register, handleSubmit, formState: { errors, isSubmitting } } =
-  useForm<FormValues>({ resolver: zodResolver(schema), mode: 'onBlur' });
-```
-
-**Pourquoi c'est un piège :** contrôler chaque champ avec `useState` dans un gros composant marche pour cinq champs et
-devient visiblement lent à cinquante, et une validation uniquement côté client est contournée par quiconque appelle
-l'API directement.
-
-#### Q29. Que signifie concrètement l'accessibilité (a11y) pour une app React ? {#accessibility-a11y-practice-react-app}
-**Réponse :** Commencez par un **HTML sémantique** : `<button>` pour les actions et `<a href>` pour la navigation (pas
-une `<div>` cliquable), des titres dans l'ordre, un `<label>` lié à chaque champ, des listes en tant que listes. Cela
-apporte gratuitement le support clavier et la sémantique pour les lecteurs d'écran. Ensuite : tout est **atteignable et
-utilisable au clavier** avec un indicateur de focus visible ; **gérez le focus** lors des changements de route et à
-l'ouverture ou la fermeture des modales (le piéger à l'intérieur, le restituer ensuite) ; donnez aux images un texte
-`alt` pertinent (vide pour la décoration) ; ne vous reposez pas sur la couleur seule ; assurez le contraste (WCAG AA :
-4.5:1 pour le texte courant) ; et annoncez les mises à jour asynchrones avec `aria-live`. **ARIA est un dernier
-recours** : un ARIA erroné est pire que pas d'ARIA. Vérifiez avec `eslint-plugin-jsx-a11y`, axe en test et dans le
-navigateur, les requêtes par rôle de RTL ([Tests Q7](testing.md#react-testing-library-philosophy-query)), et un passage manuel au clavier et au lecteur
-d'écran sur les parcours clés.
-
-**Exemple :**
-
-```tsx
-// ⛔ non focusable, pas de rôle, pas de support clavier
-<div onClick={save}>Save</div>
-// ✅
-<button type="button" onClick={save}>Save</button>
-
-<label htmlFor="email">Email</label>
-<input id="email" aria-describedby="email-error" aria-invalid={!!error} />
-{error && <p id="email-error" role="alert">{error}</p>}
-```
-
-**Pourquoi c'est un piège :** l'accessibilité est aussi une obligation légale dans de nombreux marchés (l'European
-Accessibility Act s'applique depuis juin 2025), et l'ajouter après coup à un design system coûte bien plus cher que de
-l'intégrer dès le départ.
-
-### Tests
-
-#### Q30. Que faut-il réellement tester dans un composant React, selon la philosophie de React Testing Library ? {#test-react-component-per-react}
-**Réponse :** Tester le comportement tel que l'utilisateur le vivrait — faire le rendu du composant,
-interagir avec lui comme le ferait un utilisateur (cliquer, taper, trouver les éléments par texte
-visible/rôle/label, pas par classe CSS ou implémentation interne), et vérifier ce qui est visible ou
-déclenché en conséquence — plutôt que de tester des détails d'implémentation internes comme les
-valeurs de state spécifiques d'un composant, les hooks qu'il appelle en interne, ou la forme exacte de
-son arbre de rendu. Le raisonnement sous-jacent : les tests de détails d'implémentation cassent lors
-d'un refactor valide qui ne change pas du tout le comportement visible par l'utilisateur (renommer
-une variable de state interne, passer de `useState` à `useReducer` en interne), ce qui habitue
-l'équipe à se méfier des tests en échec ou à les ignorer — une suite de tests doit échouer quand le
-comportement casse réellement, et rester verte lors d'une restructuration interne qui ne change pas ce
-que l'utilisateur voit ou peut faire.
+#### Q64. 🟡 Quand `React.memo` aide-t-il, et pourquoi ne fait-il parfois rien, en silence ? {#react-memo-help-sometimes-silently}
+**Réponse :** `memo(Component)` saute un re-rendu si chaque prop est la même que la fois précédente (comparaison à un niveau, par référence). Il aide un composant lent dont les props changent rarement. Il ne sert à rien si le parent crée un **nouvel** objet, tableau ou fonction à chaque rendu : une nouvelle référence est « différente ». Stabilisez aussi ces props.
 
 **Exemple :**
 
 ```jsx
-// Test de détail d'implémentation — casse lors d'un refactor interne valide.
-expect(wrapper.state('isOpen')).toBe(true);
+const Row = memo(function Row({ id, onSelect }) { /* ... */ });
 
-// Test de comportement — survit au même refactor.
-expect(screen.getByRole('dialog')).toBeVisible();
+// inutile : une nouvelle fonction à chaque fois
+<Row id={1} onSelect={() => select(1)} />
+
+// fonctionne : fonction stable
+const onSelect = useCallback(id => select(id), []);
+<Row id={1} onSelect={onSelect} />
 ```
 
-**Pourquoi c'est un piège :** les tests de détails d'implémentation passent aussi facilement que les
-tests de comportement quand tout va bien, donc la différence est invisible jusqu'à ce que le premier
-refactor valide casse un mur de tests qui n'auraient pas dû s'en soucier — la confiance s'érode, et
-les équipes se mettent à ignorer la CI rouge, ce qui est pire que de ne pas avoir de tests du tout.
+**Pourquoi c'est un piège :** ajouter `memo` donne l'impression d'optimiser. Vérifiez dans le Profiler que les rendus s'arrêtent vraiment.
 
-Voir aussi : [Tests Q7, Q17, Q23](testing.md#keep-playwright-cypress-end-end) pour MSW et Playwright.
+#### Q65. 🟡 Que résolvent `useMemo` et `useCallback`, et quel est leur mauvais usage courant ? {#problem-usememo-usecallback-each-solve}
+**Réponse :** `useMemo` mémorise une **valeur** calculée ; `useCallback` mémorise une **fonction**. Les deux ne recalculent que si les dépendances changent. Pour un travail vraiment coûteux, ou pour garder une référence stable pour `memo` ou les dépendances d'un autre hook. Le mauvais usage : tout envelopper — plus de code, plus de mémoire, aucun gain.
 
-## 🔴 Expert / Ouvert
+**Exemple :**
 
-### Performance
+```jsx
+const sorted = useMemo(() => heavySort(rows), [rows]);     // coûteux : justifié
+const save = useCallback(() => api.save(id), [id]);        // passé à un enfant memo
 
-#### Q31. Une grande table de données devient nettement saccadée au scroll ou au filtrage. Détaillez le diagnostic et la correction. {#large-data-table-becomes-noticeably}
-Commencez par le Profiler des React DevTools pour voir ce qui se re-render réellement et combien de
-temps cela prend — ne devinez pas. Constats courants, à peu près par ordre de probabilité : chaque
-ligne refait un rendu à chaque frappe d'un input de filtre parce que les composants de ligne ne sont
-pas mémoïsés (`React.memo`) ou parce qu'ils le sont mais reçoivent une nouvelle fonction/objet inline
-en prop à chaque rendu (piège de Q13), donc la mémoïsation ne sert à rien ; l'ensemble (volumineux)
-des données est rendu dans le DOM d'un coup plutôt que seulement les lignes visibles, donc la
-performance de scroll est bornée par le nombre total de lignes, pas par le nombre de lignes visibles
-— la solution ici est la virtualisation de liste (ne rendre que les lignes actuellement dans ou près
-du viewport, par ex. `react-window`/`react-virtual`), qui est la correction au plus fort impact pour
-une liste réellement grande, puisqu'elle rend le coût de rendu indépendant du nombre total d'items ;
-et un calcul coûteux (tri, filtrage, agrégation) qui se ré-exécute à chaque rendu au lieu d'être
-mémoïsé avec `useMemo` sur les entrées réelles qui l'affectent. La distinction de niveau senior :
-profiler d'abord, corriger le goulot d'étranglement précis que le profiler montre réellement, plutôt
-que d'envelopper tout par réflexe dans `memo`/`useMemo` — la sur-mémoïsation a son propre coût (Q14)
-et n'aide pas si la virtualisation était la vraie correction nécessaire.
+const label = useMemo(() => `${first} ${last}`, [first, last]);  // inutile
+```
+
+**Pourquoi c'est un piège :** une mémoïsation avec un objet inline dans ses dépendances recalcule à chaque fois.
+
+#### Q66. 🔴 Qu'est-ce que le React Compiler ? {#react-compiler}
+**Réponse :** un outil de build (stable depuis la version 1.0) qui **ajoute la mémoïsation pour vous** : il analyse les composants et met en cache valeurs et éléments. Vous écrivez du code simple et avez bien moins besoin de `useMemo`, `useCallback` et `memo`. Il s'appuie sur les règles de React (rendu pur, règles des hooks) ; il ignore les composants qu'il ne peut pas prouver sûrs.
+
+**Exemple :**
+
+```bash
+npm install -D babel-plugin-react-compiler
+```
+
+```tsx
+// Écrit sans memo : le compilateur met en cache ce qu'il peut
+function List({ items, query }: Props) {
+  const visible = items.filter(i => i.name.includes(query));
+  return visible.map(i => <Row key={i.id} item={i} />);
+}
+```
+
+**Pourquoi c'est un piège :** il ne corrige ni les effets lents, ni les listes DOM énormes, ni les cascades réseau. Et muter pendant le rendu casse ses hypothèses.
+
+#### Q67. 🔴 Quel problème résolvent `startTransition` et le rendu concurrent ? {#problem-starttransition-concurrent-rendering-solve}
+**Réponse :** une mise à jour lourde peut figer la saisie. Le **rendu concurrent** permet à React d'**interrompre** un rendu pour traiter l'urgent. `startTransition` marque une mise à jour comme non urgente. `useDeferredValue` fait de même pour une valeur reçue : l'écran montre l'ancien résultat pendant que le nouveau se prépare.
 
 **Exemple :**
 
 ```tsx
-import { FixedSizeList } from 'react-window';
+function Search() {
+  const [query, setQuery] = useState('');
+  const deferred = useDeferredValue(query);      // prend du retard quand c'est chargé
 
-const Row = memo(({ index, style, data }: ListChildComponentProps<Item[]>) => (
-  <div style={style}>{data[index].name}</div>   // seulement ~20 lignes sont dans le DOM
-));
-
-function Table({ items, query }: { items: Item[]; query: string }) {
-  const rows = useMemo(                           // recalculé seulement si les entrées changent
-    () => items.filter(i => i.name.includes(query)), [items, query]);
   return (
-    <FixedSizeList height={600} width="100%" itemCount={rows.length} itemSize={36} itemData={rows}>
-      {Row}
-    </FixedSizeList>
+    <>
+      <input value={query} onChange={e => setQuery(e.target.value)} />  {/* urgent */}
+      <SlowResults query={deferred} />           {/* mémoïsé, donc peut être sauté */}
+    </>
+  );
+}
+
+// ou : const [isPending, startTransition] = useTransition();
+// startTransition(() => setTab('reports'));
+```
+
+**Pourquoi c'est un piège :** ne mettez jamais le state de l'input lui-même dans une transition. Les transitions changent la priorité, elles n'accélèrent pas le travail, et ne sont pas un debounce.
+
+#### Q68. 🔴 Un grand tableau de données devient saccadé au scroll ou au filtrage. Comment diagnostiquer et corriger ? {#large-data-table-becomes-noticeably}
+**Réponse :**
+
+1. **Mesurer** avec le Profiler de React DevTools : quoi re-rend, combien de temps, pourquoi.
+2. Trop de nœuds DOM ? **Virtualiser** : ne dessiner que les lignes visibles (TanStack Virtual, react-window). Souvent le plus gros gain.
+3. Chaque ligne re-rend à chaque frappe ? Vérifier les props instables, descendre le state, utiliser `memo` ou le compilateur.
+4. Tri ou filtrage à chaque rendu ? Mémoïser, ou le faire sur le serveur avec pagination.
+5. Saisie encore lente ? `useDeferredValue`.
+
+**Exemple :**
+
+```tsx
+function Table({ rows }: { rows: Item[] }) {
+  const parent = useRef<HTMLDivElement>(null);
+  const virtual = useVirtualizer({
+    count: rows.length, getScrollElement: () => parent.current, estimateSize: () => 36,
+  });
+  return (
+    <div ref={parent} style={{ height: 600, overflow: 'auto' }}>
+      <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
+        {virtual.getVirtualItems().map(v => (       // environ 20 lignes, pas 10 000
+          <div key={rows[v.index].id}
+               style={{ position: 'absolute', top: v.start, height: v.size, width: '100%' }}>
+            {rows[v.index].name}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 ```
 
-### State & couche de données
+**Pourquoi c'est un piège :** saupoudrer des `memo` sans mesurer. La virtualisation casse aussi la recherche « dans la page » du navigateur : pensez à l'accessibilité.
 
-#### Q32. Comment mesurer et améliorer la performance frontend en production ? {#measure-improve-frontend-performance-production}
-**Réponse :** Mesurez ce que vivent les utilisateurs avec les **Core Web Vitals** issus d'utilisateurs réels (RUM via
-la bibliothèque `web-vitals` ou votre outil de monitoring), pas seulement Lighthouse sur un portable rapide. **LCP**
-(largest contentful paint, cible < 2,5 s) dépend du chemin critique : réponse serveur, CSS/JS bloquant le rendu, image
-principale (la précharger, servir des formats modernes, à la bonne taille). **INP** (interaction to next paint,
-< 200 ms) dépend du travail sur le thread principal : tâches longues, re-rendus lourds, hydratation volumineuse ;
-découpez le travail, utilisez les transitions (Q15) et virtualisez les grandes listes. **CLS** (décalage de mise en
-page, < 0,1) vient d'images sans dimensions, de polices chargées tardivement et de bannières injectées. Côté bundle,
-l'outil de build (Vite/Rollup, webpack) permet le **code splitting par route** avec `lazy()` ; analysez le bundle
-(`rollup-plugin-visualizer`) pour repérer les dépendances lourdes ; et fixez un **budget de performance** en CI.
+#### Q69. 🔴 Comment mesurer et améliorer la performance frontend en production ? {#measure-improve-frontend-performance-production}
+**Réponse :** mesurez les **vrais utilisateurs** avec les **Core Web Vitals** (librairie `web-vitals`), au 75e percentile :
+
+| Métrique | Question | Bon | Corrections typiques |
+|---|---|---|---|
+| **LCP** | quand le contenu principal est-il visible ? | < 2,5 s | serveur plus rapide, images plus légères et préchargées, moins de JS/CSS bloquant |
+| **INP** | à quelle vitesse réagissent clics et saisie ? | < 200 ms | découper les longues tâches, transitions, virtualisation |
+| **CLS** | la page saute-t-elle ? | < 0,1 | largeur/hauteur des images, espace réservé, polices stables |
+
+Découpez aussi le code par route, analysez le bundle et fixez un budget de taille en CI.
 
 **Exemple :**
 
 ```text
-RUM, p75 mobile :  LCP 4,1 s   INP 380 ms   CLS 0,02
-Élément LCP : image principale PNG de 1,8 Mo, découverte tardivement par le JS
-→ preload + AVIF + srcset dimensionné : LCP 2,2 s
-INP : le champ de filtre re-rend un tableau de 5 000 lignes à chaque frappe
-→ useDeferredValue + virtualisation : INP 140 ms
+Mobile p75:  LCP 4.1 s   INP 380 ms
+LCP element: 1.8 MB PNG discovered late by JavaScript
+  → preload + AVIF + srcset            LCP 2.2 s
+INP: a filter re-renders 5,000 rows on each key
+  → useDeferredValue + virtualisation  INP 140 ms
 ```
 
-#### Q33. Comment choisir entre Context + `useReducer` et une bibliothèque de state dédiée (Redux, Zustand, React Query) ? {#decide-context-usereducer-dedicated-state}
-Partez du type de state réellement géré, car "quelle bibliothèque" est la mauvaise première question.
-Le **server state** (données récupérées depuis une API, avec cache, revalidation, refetch en arrière-
-plan, et états de chargement/erreur comme préoccupations de premier ordre) est un problème
-fondamentalement différent du client state, et un outil dédié (React Query/TanStack Query, SWR) le
-résout bien plus complètement que de le bricoler avec Context — c'est généralement l'adoption de
-bibliothèque à plus forte valeur pour une application CRUD typique, indépendamment de la réponse
-côté client state. Pour un véritable **client state** (état d'UI, préférences utilisateur, tout ce qui
-ne reflète pas des données serveur) : Context + `useReducer` suffit et n'ajoute aucune dépendance
-quand le state est petit, change peu souvent, et n'a pas le profil de performance qui déclenche le
-problème de re-render de Q19 sur un large arbre de consommateurs. Recourez à une bibliothèque de
-client state dédiée (Zustand, Redux) spécifiquement quand
-le state est volumineux et fréquemment mis à jour avec de nombreux consommateurs n'ayant besoin que de
-tranches de celui-ci (évitant le problème de re-render de tous les consommateurs de Q19 grâce aux
-selectors), quand l'équipe a besoin d'un outillage de développement solide (time-travel debugging,
-patterns de middleware bien établis) pour une machine à états réellement complexe, ou quand le même
-state doit être lu/écrit depuis de nombreuses parties sans rapport d'une grande codebase d'une
-manière où la composition ad hoc de Context devient difficile à raisonner. La réponse qui vaut en
-entretien nomme la contrainte réelle qui motive le choix, et non une préférence de bibliothèque
-énoncée comme si c'était un défaut universel.
+**Pourquoi c'est un piège :** un score Lighthouse sur un portable rapide dit peu de chose d'un téléphone d'entrée de gamme dans un train.
+
+### 16. TypeScript avancé dans React {#topic-typescript-react}
+
+**Pensez-y ainsi :** de bons types sont un moule : seule la bonne forme entre, les combinaisons fausses ne peuvent même pas s'écrire.
+
+```ts
+type Alert = { kind: 'success' } | { kind: 'error'; message: string };
+```
+
+#### Q70. 🟢 Comment typer les props, les événements, le state et les refs ? {#typing-props-events-hooks}
+**Réponse :** typez les props avec un `type`. `children` est `React.ReactNode`. Pour accepter tous les attributs d'un élément HTML, utilisez `React.ComponentProps<'button'>`. Les gestionnaires inline sont inférés ; séparés, ils utilisent `React.ChangeEvent<…>`, `React.FormEvent<…>`. Ne typez `useState` que si la première valeur ne suffit pas. Les refs DOM commencent à `null`.
 
 **Exemple :**
 
 ```tsx
-// État serveur -> React Query (cache, refetch, loading/error inclus)
-const { data: orders } = useQuery({ queryKey: ['orders'], queryFn: fetchOrders });
+type Props = React.ComponentProps<'button'> & { loading?: boolean };
 
-// Petit état client -> Context + useReducer, sans dépendance
-const [cart, dispatch] = useReducer(cartReducer, []);
+function Button({ loading, children, ...rest }: Props) {
+  return <button disabled={loading} {...rest}>{loading ? '…' : children}</button>;
+}
 
-// Gros état client très mis à jour, abonnements par tranche -> sélecteur Zustand
-const count = useCartStore(s => s.items.length); // re-render uniquement si la longueur change
+const [user, setUser] = useState<User | null>(null);
+const input = useRef<HTMLInputElement>(null);
+const onChange = (e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value);
 ```
 
-#### Q34. Concevez un client d'API typé / une couche de data-fetching avec les generics TypeScript, avec une gestion d'erreurs appropriée. {#design-typed-api-client-data}
-Une fonction de requête générique typée selon la forme de réponse attendue (`function apiRequest<T>(url:
-string, schema: ZodSchema<T>): Promise<T>`) qui effectue le fetch, vérifie explicitement le statut
-HTTP (une réponse non-2xx n'est pas automatiquement une exception JavaScript — `fetch` ne rejette
-qu'en cas d'échec réseau, pas sur 404/500), et — de façon cruciale pour une vraie sûreté de typage,
-pas seulement une sûreté de typage déclarée — valide le JSON parsé avec un schéma runtime (Zod, ou
-similaire) avant de le retourner typé `T`, plutôt que d'asserter simplement `as T` sur du JSON non
-vérifié (le point `unknown`-vs-`any` de Q26 s'applique directement ici : une réponse externe est
-`unknown` tant qu'elle n'a pas réellement été vérifiée, et `as T` sur un `unknown` non validé est une
-promesse valable uniquement à la compilation que le runtime n'impose pas, ce qui est exactement
-comment S16 se produit). Les erreurs sont modélisées comme un résultat en discriminated union (Q25)
-plutôt que par des exceptions levées pour les modes d'échec attendus (une erreur de validation, un
-404, un échec réseau ont chacun leur propre variante typée), de sorte que les appelants sont
-contraints par le compilateur de traiter explicitement chaque cas via le narrowing sur `status`,
-plutôt qu'un `try`/`catch` facile à oublier autour d'une erreur levée. Chaque endpoint spécifique
-devient alors un wrapper fin et entièrement typé : `getUser(id: string) { return apiRequest(`/users/${id}`, userSchema); }`.
+**Pourquoi c'est un piège :** `props: any` ou `e: any` retire l'aide exactement là où les erreurs arrivent.
+
+#### Q71. 🟡 Donnez un usage pratique des génériques TypeScript dans une base de code React. {#practical-case-typescript-generics-react}
+**Réponse :** un composant ou hook réutilisable qui fonctionne avec **n'importe quel type d'élément** tout en sachant lequel : liste, select, tableau. Le type circule des données passées jusqu'aux callbacks.
+
+**Exemple :**
+
+```tsx
+type SelectProps<T> = {
+  options: T[];
+  getKey: (o: T) => string;
+  getLabel: (o: T) => string;
+  onSelect: (o: T) => void;
+};
+
+function Select<T>({ options, getKey, getLabel, onSelect }: SelectProps<T>) {
+  return (
+    <ul>
+      {options.map(o => (
+        <li key={getKey(o)}><button onClick={() => onSelect(o)}>{getLabel(o)}</button></li>
+      ))}
+    </ul>
+  );
+}
+
+<Select options={users} getKey={u => u.id} getLabel={u => u.name}
+        onSelect={u => open(u.email)} />   // u est un User, avec autocomplétion
+```
+
+**Pourquoi c'est un piège :** `useApi<User>(url)` paraît sûr mais `<User>` est une promesse de votre part, pas une vérification. Validez les données ([Q57](#design-typed-api-client-data)).
+
+#### Q72. 🟡 Pourquoi préférer une union discriminée à plusieurs booléens pour l'état d'une requête ? {#prefer-discriminated-union-several-boolean}
+**Réponse :** quatre drapeaux (`isLoading`, `isError`, `data`, `error`) permettent des mélanges impossibles, comme en chargement **et** en échec. Une **union discriminée** est une union dont chaque membre a une étiquette commune (`status`). Seules les formes listées existent, et tester l'étiquette donne les bons champs.
+
+**Exemple :**
+
+```tsx
+type Request<T> =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'success'; data: T }
+  | { status: 'error'; error: string };
+
+function View({ state }: { state: Request<User> }) {
+  switch (state.status) {
+    case 'idle':    return null;
+    case 'loading': return <Spinner />;
+    case 'success': return <p>{state.data.name}</p>;   // data n'existe qu'ici
+    case 'error':   return <p>{state.error}</p>;
+  }
+}
+```
+
+**Pourquoi c'est un piège :** chaque nouveau drapeau double le nombre de combinaisons à envisager.
+
+#### Q73. 🔴 Qu'apportent `as const`, `satisfies` et la vérification exhaustive avec `never` ? {#const-satisfies-exhaustive-never-check}
+**Réponse :** `as const` garde les valeurs littérales exactes (`'draft'`, pas `string`) et les rend en lecture seule pour le compilateur. `satisfies` **vérifie** une valeur contre un type **sans oublier** son type précis. Une vérification `never` fait échouer le build quand un nouveau membre d'union n'est pas traité.
 
 **Exemple :**
 
 ```ts
-import { z } from 'zod';
+const STATUSES = ['draft', 'sent', 'paid'] as const;
+type Status = (typeof STATUSES)[number];            // 'draft' | 'sent' | 'paid'
 
-type Result<T> =
-  | { status: 'ok'; data: T }
-  | { status: 'http-error'; code: number }
-  | { status: 'invalid'; issues: z.ZodIssue[] }
-  | { status: 'network-error' };
+const labels = { draft: 'Draft', sent: 'Sent', paid: 'Paid' } satisfies Record<Status, string>;
 
-async function apiRequest<T>(url: string, schema: z.ZodType<T>): Promise<Result<T>> {
-  let res: Response;
-  try { res = await fetch(url); } catch { return { status: 'network-error' }; }
-  if (!res.ok) return { status: 'http-error', code: res.status }; // fetch ne rejette pas sur 404/500
-  const parsed = schema.safeParse(await res.json());              // unknown tant que non validé
-  return parsed.success ? { status: 'ok', data: parsed.data } : { status: 'invalid', issues: parsed.error.issues };
+function color(s: Status): string {
+  switch (s) {
+    case 'draft': return 'gray';
+    case 'sent':  return 'blue';
+    case 'paid':  return 'green';
+    default: {
+      const missing: never = s;                      // erreur si un statut est ajouté
+      throw new Error(`Unhandled ${missing}`);
+    }
+  }
 }
-
-const getUser = (id: string) => apiRequest(`/users/${id}`, userSchema);
 ```
 
-### Typage
+**Pourquoi c'est un piège :** `as const` ne gèle rien à l'exécution (`Object.freeze` le fait). Préférez les unions de littéraux à `enum`, qui génère du code.
 
-#### Q35. Comment typer un composant de design system qui supporte une prop `as` (un `Button` polymorphe pouvant rendre `<a>`, `<button>` ou un `Link` de routeur) ? {#type-design-system-component-supports}
-L'objectif est que le composant accepte *les props de l'élément qu'il rend* et rejette les props que
-cet élément n'a pas (`href` sur un `<button>`, `type` sur un `<a>`). L'approche naïve —
-`props: any`, ou une union écrite à la main des props de chaque élément — perd soit la vérification,
-soit ne passe pas à l'échelle. La solution idiomatique est un generic sur le type d'élément,
-`C extends React.ElementType`, avec des props construites comme *vos propres props fusionnées avec
-celles de l'élément choisi moins le chevauchement* :
-`PolymorphicProps<C, Own> = Own & Omit<React.ComponentPropsWithoutRef<C>, keyof Own> & { as?: C }`.
-Les appelants obtiennent alors l'autocomplétion de `href` quand `as="a"` et une erreur de compilation
-quand ils passent `href` à un `button`. Ajoutez une variante `ref` via `ComponentPropsWithRef` ou le
-`ref` de React 19 comme simple prop. Deux réserves : l'inférence sur des composants génériques avec
-des conditional types compliqués devient lente et produit des erreurs illisibles, donc gardez le type
-dans un seul helper bien testé ; et la flexibilité a un coût d'accessibilité, car `as="div"` avec
-`onClick` perd la sémantique clavier et de rôle — le design system devrait restreindre `as` à un
-ensemble d'éléments valides et intégrer l'accessibilité d'office (ou proposer des variantes explicites
-comme `ButtonLink`) plutôt que de tout autoriser. Souvent l'alternative la plus maintenable à `as` est
-la composition — un pattern `asChild` (Radix `Slot`) qui fusionne les props dans l'unique enfant — ou
-des composants séparés partageant des styles, ce qui échange un peu de duplication contre des types
-bien plus simples. Décidez selon le nombre de consommateurs : un design system public justifie le type
-générique ; un bouton interne à une application le justifie rarement.
+#### Q74. 🔴 Comment typer un `Button` polymorphe avec une prop `as` ? {#type-design-system-component-supports}
+**Réponse :** le composant doit accepter les props de **l'élément qu'il rend** : `href` pour `<a>`, pas pour `<button>`. Rendez-le générique sur le type d'élément et fusionnez vos props avec les siennes. C'est puissant et coûte en lisibilité : dans une app, deux composants (`Button`, `ButtonLink`) sont souvent préférables ; dans un design system public, le générique se justifie.
 
 **Exemple :**
 
 ```tsx
-import type { ElementType, ComponentPropsWithoutRef } from 'react';
-
-type ButtonProps<C extends ElementType> = {
+type ButtonProps<C extends React.ElementType> = {
   as?: C;
   variant?: 'primary' | 'ghost';
-} & Omit<ComponentPropsWithoutRef<C>, 'as' | 'variant'>;
+} & Omit<React.ComponentPropsWithoutRef<C>, 'as' | 'variant'>;
 
-function Button<C extends ElementType = 'button'>({ as, variant = 'primary', ...rest }: ButtonProps<C>) {
-  const Tag: ElementType = as ?? 'button';
+function Button<C extends React.ElementType = 'button'>({ as, variant = 'primary', ...rest }: ButtonProps<C>) {
+  const Tag: React.ElementType = as ?? 'button';
   return <Tag className={`btn btn-${variant}`} {...rest} />;
 }
 
-<Button as="a" href="/home">Home</Button>   // OK : href est valide sur <a>
-<Button href="/home">Home</Button>          // erreur : href n'existe pas sur <button>
+<Button as="a" href="/home">Home</Button>     // OK
+<Button href="/home">Home</Button>            // erreur : pas de href sur <button>
 ```
 
-### Architecture
+**Pourquoi c'est un piège :** `as="div"` avec `onClick` perd le clavier et le lecteur d'écran. Limitez les éléments autorisés.
 
-#### Q36. Quand adopteriez-vous les React Server Components (RSC), et que vous coûtent-ils ? {#adopt-react-server-components-rsc}
-Les RSC font le rendu sur le serveur (à la requête ou au build) et envoient au client un arbre
-sérialisé au lieu de JavaScript : un Server Component peut faire `await` directement sur une base de
-données ou une API, son code et ses dépendances lourdes (un parseur Markdown, une bibliothèque de
-dates) **ne sont jamais envoyés au navigateur**, et les secrets restent sur le serveur. Les Client
-Components (marqués `"use client"`) restent nécessaires pour le state, les effets, les gestionnaires
-d'événements et les API du navigateur, et ils s'hydratent comme d'habitude. Les bénéfices sont des
-bundles plus petits, moins de cascades de requêtes côté client (les données sont récupérées à côté de
-l'endroit où elles sont rendues, près de la source de données), et le streaming avec `Suspense`. Les
-coûts sont réels : un **modèle mental à deux environnements** (ce qui s'exécute où, ce qui peut
-traverser la frontière — uniquement des props sérialisables, pas de fonctions d'un Server vers un
-Client Component sauf les Server Actions), une **dépendance à un framework** (en pratique le Next.js
-App Router ou équivalent, avec une intégration bundler/routeur), des tests et un débogage local plus
-difficiles, une infrastructure serveur et des sémantiques de cache à comprendre (mémoïsation par
-requête, ce qui est mis en cache et quand c'est revalidé), et des moyens faciles de perdre le
-bénéfice — un seul `"use client"` en haut d'un layout fait entrer dans le bundle client chaque import
-en dessous. Je choisirais les RSC pour des pages riches en contenu ou en données où le premier
-chargement et le SEO comptent et où l'équipe peut investir dans le framework ; je resterais sur une
-SPA rendue côté client plus React Query pour une application authentifiée et très interactive derrière
-un login (dashboards, éditeurs), où le SEO a peu de valeur et où la majeure partie de l'UI est de
-toute façon du client state. Dans les deux cas, gardez la frontière délibérée : poussez `"use client"`
-vers les feuilles (un bouton, un graphique), passez les données serveur en props, et mesurez la taille
-du bundle et le time-to-interactive avant et après plutôt que de l'adopter par effet de mode.
+### 17. Tests {#topic-testing}
 
-**Exemple :**
+**Pensez-y ainsi :** on teste une voiture en la conduisant, pas en vérifiant quelles vis le mécanicien a utilisées.
 
 ```tsx
-// app/products/page.tsx -- Server Component (par défaut) : s'exécute uniquement côté serveur
-import { AddToCart } from './AddToCart';
-
-export default async function Page() {
-  const product = await db.product.find(1);   // accès direct à la BD, secrets côté serveur
-  return (
-    <section>
-      <h1>{product.name}</h1>
-      <AddToCart id={product.id} />          {/* props sérialisables uniquement */}
-    </section>
-  );
-}
-
-// AddToCart.tsx
-'use client';                                // feuille client : state + handlers
-export function AddToCart({ id }: { id: number }) { /* useState, onClick... */ }
+await user.click(screen.getByRole('button', { name: 'Add to cart' }));
+expect(screen.getByText('1 item')).toBeVisible();
 ```
 
-#### Q37. Quand les micro-frontends sont-ils une bonne idée, et quelles sont les alternatives ? {#micro-frontends-good-idea-alternatives}
-Les micro-frontends découpent une application web en frontends construits et déployés indépendamment,
-composés dans le navigateur (Module Federation, web components, iframes) ou à l'edge/serveur. Le vrai
-problème qu'ils résolvent est *organisationnel* : de nombreuses équipes qui doivent livrer à leur
-propre cadence sans coordonner la release d'un gros bundle, ou une migration progressive (une
-application AngularJS legacy étranglée morceau par morceau vers React). Ils ne rendent pas une
-application plus rapide ni plus simple ; le prix est des dépendances dupliquées sauf si elles sont
-soigneusement partagées (deux React sur une page cassent les hooks), un look and feel incohérent, des
-préoccupations transverses plus difficiles (auth, routing, analytics, gestion d'erreurs, un design
-system partagé), un contrat d'intégration runtime versionné et testé comme une API, et plus
-d'infrastructure (chaque fragment a son propre pipeline, et des tests end-to-end sont nécessaires à
-travers eux). Alternatives qui apportent généralement l'autonomie des équipes à moindre coût : un
-**monorepo modulaire** avec des frontières de modules imposées (nx/Turborepo, règles de lint pour les
-restrictions d'import), un package de design system partagé publié avec des versions sémantiques, et
-des feature flags avec du trunk-based development pour que les équipes déploient indépendamment *sans*
-bundles runtime séparés. Ma règle : commencer par un monolithe modulaire ; n'introduire les
-micro-frontends que lorsque l'organisation (10+ ingénieurs frontend, domaines et cycles de release
-distincts) ou une migration exige des déploiements indépendants, choisir un petit nombre de tranches à
-gros grain selon les domaines métier (jamais une par composant), et décider dès le départ comment le
-routing, le state partagé (URL, événements — pas un store global partagé) et le design system
-fonctionnent entre elles.
+#### Q75. 🟢 Quels types de tests frontend existent, et avec quels outils ? {#testing-types-vitest-rtl-playwright}
+**Réponse :**
+
+| Niveau | Vérifie | Outils | Quantité |
+|---|---|---|---|
+| Statique | types, erreurs évidentes | TypeScript, ESLint | partout |
+| Unitaire | fonctions pures, reducers | Vitest, Jest | beaucoup |
+| Composant / intégration | un morceau d'écran, comme un utilisateur | React Testing Library + **MSW** (simule le serveur au niveau réseau) | l'essentiel de la valeur |
+| Bout en bout | toute l'app dans un vrai navigateur | Playwright, Cypress | quelques parcours critiques |
 
 **Exemple :**
 
-```js
-// Module Federation (webpack/rspack) : le shell charge un remote à l'exécution
-new ModuleFederationPlugin({
-  name: 'shell',
-  remotes: { checkout: 'checkout@https://cdn.example.com/checkout/remoteEntry.js' },
-  shared: { react: { singleton: true }, 'react-dom': { singleton: true } }, // un seul React
+```ts
+// unitaire
+test('total', () => expect(total([2, 3])).toBe(5));
+
+// bout en bout (Playwright)
+test('user can pay', async ({ page }) => {
+  await page.goto('/cart');
+  await page.getByRole('button', { name: 'Pay' }).click();
+  await expect(page.getByText('Payment received')).toBeVisible();
 });
-// const Checkout = lazy(() => import('checkout/App'));   // déployé indépendamment par l'équipe Checkout
 ```
 
-#### Q38. SPA, SSR, SSG ou React Server Components — comment choisir une stratégie de rendu ? {#spa-ssr-ssg-react-server}
-**Réponse :** Décidez par route, selon les **besoins SEO, la fraîcheur des données, la personnalisation et
-l'infrastructure**. Une **SPA** (Vite + React, servie depuis un CDN) convient aux applications derrière login, comme
-les back-offices et tableaux de bord : hébergement simple et frontière d'API claire, mais premier chargement plus lent
-et SEO faible. Le **SSG** (pré-rendu au build) convient au contenu qui change rarement, comme les pages marketing et la
-documentation : le plus rapide et le moins cher. Le **SSR** rend le HTML à chaque requête pour le SEO et un premier
-affichage rapide avec des données fraîches ou personnalisées, au prix d'un serveur Node à exploiter et à faire monter
-en charge, et de l'hydratation à gérer. L'**ISR** (régénérer des pages statiques périodiquement ou à la demande) se
-situe entre SSG et SSR. Les **Server Components** (App Router de Next.js) rendent côté serveur et n'envoient aucun JS
-pour les parties non interactives (voir Q36). Pour une équipe au backend Java, un découpage courant est une SPA pour le
-produit, et du SSG/SSR en Next.js uniquement pour les pages publiques.
+**Pourquoi c'est un piège :** courir après 100 % de couverture avec des tests qui ne vérifient rien d'utile.
 
-#### Q39. Comment construire un sélecteur de créneaux accessible pour réserver un rendez-vous ? {#build-accessible-slot-picker-booking}
-**Réponse :** Utilisez la sémantique native avant ARIA. Chaque jour est un `<fieldset>` avec une `<legend>` (la date complète en texte), et chaque créneau est un bouton radio avec un libellé visible, si bien que clavier, lecteurs d'écran et soumission de formulaire fonctionnent sans code spécifique. Les flèches passent d'un radio à l'autre dans un groupe, et Tab passe d'un groupe à l'autre. Indiquez le fuseau horaire quand il peut différer de celui du patient (« heures exprimées à l'heure locale du cabinet, Paris »). Annoncez le chargement, « aucune disponibilité cette semaine » et les erreurs dans une région `aria-live="polite"`. Ne vous fiez pas à la seule couleur pour les états sélectionné ou indisponible. Quand la réservation échoue parce que le créneau vient d'être pris (`409`), conservez les autres choix de l'utilisateur, rafraîchissez les créneaux et déplacez le focus sur le message d'erreur. Testez au clavier seul et avec un lecteur d'écran, et ajoutez des contrôles axe en CI ([Q29](react-typescript.md#accessibility-a11y-practice-react-app)).
+#### Q76. 🟡 Que faut-il réellement tester dans un composant React, selon la philosophie de React Testing Library ? {#test-react-component-per-react}
+**Réponse :** le **comportement**, tel que l'utilisateur le voit : rendre, trouver les éléments par rôle, label ou texte, agir, vérifier ce qui apparaît ou ce qui est appelé. Ne testez pas les noms de state, les hooks utilisés ni la structure interne : ces tests cassent au moindre refactoring inoffensif.
 
 **Exemple :**
 
 ```tsx
-function DaySlots({ day, slots, selected, onSelect }: Props) {
-  const label = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone }).format(day);
+test('shows an error for an invalid email', async () => {
+  const user = userEvent.setup();
+  render(<SignupForm />);
+
+  await user.type(screen.getByLabelText('Email'), 'not-an-email');
+  await user.click(screen.getByRole('button', { name: 'Sign up' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email');
+});
+```
+
+« Plus vos tests ressemblent à la façon dont le logiciel est utilisé, plus ils vous donnent confiance. »
+Rendez le composant, interagissez comme un utilisateur (`userEvent.click`, `userEvent.type`), et vérifiez ce que
+l'utilisateur voit, pas le state ni les méthodes internes. Ciblez dans cet ordre : `getByRole` (avec un nom
+accessible), `getByLabelText`, `getByText`, et seulement ensuite `getByTestId`. Cibler par rôle sert aussi de contrôle
+d'accessibilité : si vous ne trouvez pas le bouton par rôle et nom, un lecteur d'écran non plus. Utilisez `findBy*`
+pour les éléments qui apparaissent de façon asynchrone plutôt que des attentes manuelles.
+
+**Pourquoi c'est un piège :** quand les tests cassent sans raison visible pour l'utilisateur, l'équipe cesse de leur faire confiance.
+
+#### Q77. 🟡 Comment mocker les appels HTTP dans les tests frontend ? {#mock-http-calls-frontend-tests}
+**Réponse :** Mockez à la **frontière réseau**, pas à la frontière de module. Mock Service Worker (MSW) intercepte
+`fetch` et XHR et renvoie les réponses de handlers que vous définissez : votre composant, votre bibliothèque de
+data-fetching (React Query, SWR) et la sérialisation tournent pour de vrai. Mocker `fetch` ou votre module d'API à la
+main saute ce code et tend à dériver du vrai contrat. Définissez des handlers par scénario (succès, 500, réponse
+lente, liste vide) et réutilisez-les dans Storybook et en développement local.
+
+**Exemple :**
+
+```ts
+server.use(
+  http.get('/api/orders', () => HttpResponse.json([], { status: 200 })),
+);
+render(<OrdersPage />);
+expect(await screen.findByText(/no orders yet/i)).toBeInTheDocument();
+```
+
+**Pourquoi c'est un piège :** `jest.mock('../api')` teste que le composant appelle une fonction, pas qu'il gère la vraie
+forme de réponse, l'état de chargement et les erreurs.
+
+#### Q78. 🟡 Comment garder une suite end-to-end Playwright/Cypress rapide et fiable ? {#keep-playwright-cypress-end-end}
+**Réponse :** Ne couvrez que les parcours utilisateur critiques ; descendez tout le reste en tests de composants et
+d'API. Rendez chaque test **indépendant** : il crée ses propres données via l'API (pas via l'UI) et ne dépend pas de ce
+qu'un autre test a laissé. Utilisez des **sélecteurs robustes** (rôle et nom accessible, ou `data-testid`), jamais des
+chemins CSS. Appuyez-vous sur les assertions à attente automatique de l'outil plutôt que sur des timeouts fixes. Stubbez
+au niveau réseau les tiers que vous ne contrôlez pas (sandbox de paiement, email). Exécutez en parallèle avec des
+comptes isolés, enregistrez traces et vidéos en cas d'échec, et suivez l'instabilité par test. Limitez les retries à
+un et traitez un succès au retry comme un signal d'instabilité à corriger.
+
+**Exemple :**
+
+```ts
+test('checkout with a saved card', async ({ page, request }) => {
+  const user = await createUserWithCart(request);          // préparation via l'API, pas l'UI
+  await loginAs(page, user);
+  await page.getByRole('button', { name: 'Checkout' }).click();
+  await expect(page.getByRole('heading', { name: 'Order confirmed' })).toBeVisible();
+});
+```
+
+### 18. Accessibilité et internationalisation {#topic-a11y-i18n}
+
+**Pensez-y ainsi :** un bâtiment avec seulement des escaliers convient à la plupart et exclut certains. L'accessibilité est la rampe ; la traduction, les panneaux dans la langue du visiteur.
+
+```tsx
+<button aria-label="Close">×</button>
+```
+
+#### Q79. 🟢 Que signifie concrètement l'accessibilité (a11y) pour une app React ? {#accessibility-a11y-practice-react-app}
+**Réponse :** utilisez d'abord le **bon élément HTML** : `<button>` pour les actions, `<a href>` pour la navigation, `<label>` pour les champs, des titres dans l'ordre. Clavier et lecteur d'écran sont alors gratuits. Ensuite : tout fonctionne au clavier et le focus est visible ; on déplace le focus avec soin dans les modales et aux changements de page ; les images ont un `alt` ; on ne s'appuie pas sur la seule couleur ; contraste d'au moins 4,5:1 ; les mises à jour sont annoncées avec `aria-live`. Les attributs **ARIA** sont un dernier recours.
+
+**Exemple :**
+
+```tsx
+<div onClick={save}>Save</div>                      // ni focus, ni clavier, ni rôle
+<button type="button" onClick={save}>Save</button>  // les trois
+
+<label htmlFor="email">Email</label>
+<input id="email" aria-invalid={!!error} aria-describedby={error ? 'email-error' : undefined} />
+{error && <p id="email-error" role="alert">{error}</p>}
+```
+
+**Pourquoi c'est un piège :** c'est une obligation légale sur de nombreux marchés (European Accessibility Act, juin 2025), et corriger après coup coûte bien plus. Vérifiez avec `eslint-plugin-jsx-a11y`, axe, et un passage au clavier seul.
+
+#### Q80. 🔴 Comment construire un sélecteur de créneaux accessible pour prendre rendez-vous ? {#build-accessible-slot-picker-booking}
+**Réponse :** utilisez les contrôles natifs : chaque jour est un `<fieldset>` avec une `<legend>` (la date complète), chaque créneau un bouton radio avec son label. Clavier, lecteur d'écran et envoi de formulaire marchent sans code spécifique. Indiquez le fuseau horaire s'il peut différer. Annoncez « chargement », « aucune disponibilité » et les erreurs dans une zone `aria-live`. Si le créneau vient d'être pris (`409`), gardez les autres choix, rafraîchissez et déplacez le focus sur le message.
+
+**Exemple :**
+
+```tsx
+function DaySlots({ label, slots, selected, onSelect }: Props) {
   return (
     <fieldset>
       <legend>{label}</legend>
-      {slots.length === 0 && <p>Aucune disponibilité</p>}
-      {slots.map((s) => (
+      {slots.length === 0 && <p>No availability</p>}
+      {slots.map(s => (
         <label key={s.start}>
           <input type="radio" name="slot" value={s.start}
                  checked={selected === s.start} onChange={() => onSelect(s.start)} />
-          {formatTime(s.start, timeZone)}
+          {s.time}
         </label>
       ))}
     </fieldset>
   );
 }
-// Ailleurs : <div aria-live="polite">{status}</div> pour « chargement », « créneau pris, choisissez-en un autre »
 ```
 
-**Pourquoi c'est un piège :** une grille de `<div>` cliquables a l'air correcte mais ne fonctionne qu'à la souris. La prise de rendez-vous médicaux est utilisée par des patients âgés et des personnes en situation de handicap, et l'accessibilité est souvent une obligation légale pour ce type de service.
+**Pourquoi c'est un piège :** une grille de `<div>` cliquables a l'air correcte et ne marche qu'à la souris.
 
-#### Q40. Comment gérer traductions, dates et fuseaux horaires dans une app React utilisée dans plusieurs pays ? {#handle-translations-dates-time-zones}
-**Réponse :** Traductions : une bibliothèque i18n avec des messages ICU (react-intl ou i18next) pour gérer pluriels et variables, aucune concaténation de chaînes, des bundles de traduction chargés à la demande par locale, et une pseudo-locale dans les tests pour repérer le texte codé en dur ou tronqué. Dates : l'API envoie des **instants** en ISO-8601 UTC plus le **fuseau IANA** du praticien (`Europe/Paris`), car un rendez-vous a lieu à l'heure locale du cabinet. Formatez avec `Intl.DateTimeFormat(locale, { timeZone })`, et affichez le fuseau quand le navigateur du patient est ailleurs. Ne parsez jamais `new Date("2026-10-19")` : cette chaîne sans heure est lue comme minuit UTC et peut s'afficher comme la veille. Utilisez une bibliothèque (date-fns-tz, Luxon) ou `Temporal` là où il est disponible pour l'arithmétique de fuseaux. La locale pilote aussi les formats de nombres, de devises et d'adresses, et le premier jour de la semaine.
+#### Q81. 🔴 Comment gérer traductions, dates et fuseaux horaires dans une app React utilisée dans plusieurs pays ? {#handle-translations-dates-time-zones}
+**Réponse :**
+
+- **Texte** : une librairie i18n (react-intl, i18next) avec règles de pluriel et variables ; ne jamais coller des chaînes ; charger un bundle de langue à la fois.
+- **Dates** : l'API envoie un instant en UTC ISO-8601 (`2026-10-19T08:00:00Z`) plus le **fuseau** du lieu (`Europe/Paris`). Formater avec `Intl`.
+- **Nombres et montants** : `Intl.NumberFormat`.
 
 **Exemple :**
 
 ```tsx
-const fmt = new Intl.DateTimeFormat(locale, {
-  weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: appointment.timeZone,
-});
-<FormattedMessage id="booking.slots"
-  defaultMessage="{count, plural, =0 {Aucun créneau} one {# créneau} other {# créneaux}} disponible(s)" values={{ count }} />
-<time dateTime={appointment.start}>{fmt.format(new Date(appointment.start))}</time>
+const when = new Intl.DateTimeFormat(locale, {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: appointment.timeZone,
+}).format(new Date(appointment.start));
+
+new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(12.5); // 12,50 €
+
+<FormattedMessage id="slots" values={{ count }}
+  defaultMessage="{count, plural, =0 {No slot} one {# slot} other {# slots}}" />
 ```
 
-**Pourquoi c'est un piège :** formater dans le fuseau du navigateur. Un patient à Lisbonne qui réserve un médecin à Paris voit une heure décalée d'une heure et arrive en retard. Le bug est invisible pour un développeur dont l'ordinateur est dans le fuseau du cabinet.
+**Pourquoi c'est un piège :** formater dans le fuseau du navigateur (un patient à Lisbonne voit un rendez-vous parisien décalé d'une heure), et `new Date('2026-10-19')`, lu comme minuit UTC, qui peut afficher la veille.
 
-## 🎯 Scénarios réels
+### 19. Sécurité frontend {#topic-security}
 
-### S1. Un composant entre dans une boucle de re-render infinie, figeant l'onglet {#component-enters-infinite-re-render}
-- **Symptômes :** L'onglet du navigateur ne répond plus, React DevTools (s'il se charge) montre un
-  compteur de rendus qui s'incrémente sans fin, et la console peut afficher une erreur "Maximum update
-  depth exceeded".
+**Pensez-y ainsi :** le navigateur est la maison de l'utilisateur, pas la vôtre. Tout ce que vous y envoyez peut être lu et modifié ; seul le serveur est votre bureau fermé à clé.
+
+```ts
+if (user.isAdmin) showDeleteButton(); // confort seulement : le serveur doit aussi vérifier
+```
+
+#### Q82. 🟡 Qu'est-ce que le XSS, et comment React vous protège-t-il ? {#xss-react-protection}
+**Réponse :** le **XSS** (cross-site scripting), c'est le script d'un attaquant qui s'exécute dans votre page et peut agir au nom de l'utilisateur. React **échappe** le texte dans `{ }` : `<script>` s'affiche comme du texte. Les trous : `dangerouslySetInnerHTML`, les liens construits avec des données utilisateur (URL `javascript:`), l'écriture dans le DOM via des refs, et les paquets vulnérables. Nettoyez le HTML avec DOMPurify et ajoutez un en-tête **Content-Security-Policy**.
+
+**Exemple :**
+
+```tsx
+<p>{comment}</p>                                          // sûr : affiché comme du texte
+
+<div dangerouslySetInnerHTML={{ __html: comment }} />     // dangereux
+<div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(comment) }} />
+
+const safeHref = /^https?:\/\//i.test(url) ? url : '#';
+<a href={safeHref}>Website</a>
+```
+
+**Pourquoi c'est un piège :** « React protège du XSS » n'est vrai que pour le texte. Voir [Security](security.md).
+
+#### Q83. 🟡 Où stocker les tokens d'authentification dans le navigateur ? {#token-storage-auth-frontend}
+**Réponse :** `localStorage` est facile mais tout script injecté peut le lire. Un **cookie `HttpOnly`** est illisible par JavaScript ; ajoutez `Secure` et `SameSite`, et protégez contre le CSRF. Une option solide pour le web est un **BFF** (backend for frontend) : votre serveur garde les tokens OAuth, le navigateur n'a qu'un cookie de session. Si un token doit rester dans le navigateur, gardez-le de courte durée en mémoire. Pour la connexion, utilisez le flux OAuth authorization code avec **PKCE**.
+
+**Exemple :**
+
+```http
+Set-Cookie: session=abc123; HttpOnly; Secure; SameSite=Lax; Path=/
+```
+
+```ts
+fetch('/api/me', { credentials: 'include' });   // le navigateur ajoute le cookie
+```
+
+**Pourquoi c'est un piège :** aucun stockage ne vous sauve du XSS : l'attaquant peut toujours envoyer des requêtes au nom de l'utilisateur. `HttpOnly` empêche le vol du token, pas l'abus de la session.
+
+#### Q84. 🟡 Qu'est-ce que le CSRF ? {#csrf-protection}
+**Réponse :** **CSRF** (cross-site request forgery) : un autre site fait envoyer par votre navigateur une requête à votre banque, et le navigateur **ajoute vos cookies** automatiquement. Défenses : cookies `SameSite=Lax` ou `Strict`, un **token CSRF** secret que l'autre site ne peut pas lire, vérification de l'en-tête `Origin`, et ne jamais modifier des données avec `GET`.
+
+**Exemple :**
+
+```html
+<!-- sur evil.example -->
+<form action="https://bank.example/transfer" method="POST">
+  <input name="amount" value="1000" />
+</form>
+<script>document.forms[0].submit();</script>
+```
+
+```ts
+fetch('/transfer', { method: 'POST', headers: { 'X-CSRF-Token': token }, body });
+```
+
+**Pourquoi c'est un piège :** CORS n'empêche pas cela : il bloque la *lecture* de la réponse, pas l'*envoi* d'une requête simple.
+
+### 20. Outils, build et déploiement {#topic-tooling}
+
+**Pensez-y ainsi :** vous écrivez dans un langage confortable ; une usine le traduit, l'emballe et le compresse en quelque chose de petit que tous les navigateurs comprennent.
+
+```bash
+npm create vite@latest shop -- --template react-ts
+```
+
+#### Q85. 🟢 Que sont npm, `package.json` et le fichier de verrouillage ? {#npm-package-json-lockfile}
+**Réponse :** **npm** (ou pnpm, yarn) installe les librairies. `package.json` liste ce que vous voulez et vos scripts. Le **lock file** enregistre les versions exactes installées, pour que tout le monde ait les mêmes : commitez-le. `dependencies` servent à l'app, `devDependencies` seulement à construire et tester. La version `^1.4.0` accepte les `1.x` plus récentes que `1.4.0`.
+
+**Exemple :**
+
+```json
+{
+  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "test": "vitest" },
+  "dependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" },
+  "devDependencies": { "vite": "^7.0.0", "typescript": "^5.9.0", "vitest": "^4.0.0" }
+}
+```
+
+```bash
+npm ci        # CI : installer exactement le lock file
+npm audit     # vulnérabilités connues
+```
+
+**Pourquoi c'est un piège :** chaque dépendance est du code que vous livrez et auquel vous faites confiance. Vérifiez taille et maintenance avant d'en ajouter.
+
+#### Q86. 🟢 Que fait Vite (ou un bundler) ? {#vite-bundler-build}
+**Réponse :** les navigateurs ne comprennent pas le TSX. En **développement**, Vite sert vos fichiers presque tels quels, en les traduisant à la demande, avec le **HMR** (l'écran se met à jour à l'enregistrement, en gardant le state). Pour la **production**, il **bundle** : assemble et découpe les fichiers, retire le code inutilisé (**tree shaking**), minifie et ajoute un hash aux noms pour un cache permanent. Create React App est déprécié.
+
+**Exemple :**
+
+```text
+src/*.tsx  ──vite build──▶  dist/index.html
+                            dist/assets/index-8f3a1c.js      (first load)
+                            dist/assets/Editor-02be9d.js     (lazy chunk)
+```
+
+**Pourquoi c'est un piège :** Vite retire les types sans les vérifier : gardez `tsc --noEmit` dans le build.
+
+#### Q87. 🟢 À quoi servent ESLint et Prettier ? {#eslint-prettier}
+**Réponse :** **ESLint** trouve les **bugs** probables et les mauvais patterns. **Prettier** décide du **formatage**, pour que personne n'en débatte. Pour React, activez `eslint-plugin-react-hooks` (règles des hooks et dépendances) et `jsx-a11y`. Lancez les deux dans l'éditeur et en CI.
+
+**Exemple :**
+
+```js
+// eslint.config.js
+import js from '@eslint/js';
+import ts from 'typescript-eslint';
+import hooks from 'eslint-plugin-react-hooks';
+
+export default [js.configs.recommended, ...ts.configs.recommended, hooks.configs.flat.recommended];
+```
+
+**Pourquoi c'est un piège :** un `// eslint-disable-next-line` sans raison cache souvent un vrai bug.
+
+#### Q88. 🟡 Comment fonctionnent les variables d'environnement, et comment déployer une SPA ? {#env-variables-deployment}
+**Réponse :** les variables frontend sont **remplacées au build** et visibles par tous : n'y mettez jamais de secret. Avec Vite, seuls les noms commençant par `VITE_` sont exposés. Déployez le dossier `dist` sur un CDN ou un serveur web ; répondez `index.html` aux chemins inconnus ; cachez longtemps les assets avec hash et pas du tout `index.html`. Une pipeline CI lance lint, vérification des types, tests, build, puis déploiement.
+
+**Exemple :**
+
+```ts
+const apiUrl = import.meta.env.VITE_API_URL;   // public
+```
+
+```nginx
+location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }
+location / {
+  try_files $uri /index.html;                  # routes côté client
+  add_header Cache-Control "no-cache";
+}
+```
+
+**Pourquoi c'est un piège :** un build par environnement (à cause des valeurs figées) signifie que vous ne déployez pas ce que vous avez testé. Chargez la configuration à l'exécution pour un seul artefact. Après un déploiement, d'anciens onglets peuvent demander des chunks disparus : conservez-les ou rechargez.
+
+### 21. Next.js et stratégies de rendu {#topic-nextjs}
+
+**Pensez-y ainsi :** un restaurant peut cuisiner à la commande (SSR), préparer des sandwichs le matin (SSG), ou vous donner les ingrédients pour cuisiner vous-même (SPA).
+
+```tsx
+export default async function Page() { return <h1>{(await getProduct()).name}</h1>; }
+```
+
+#### Q89. 🟢 Qu'est-ce que Next.js, et comment fonctionne l'App Router ? {#nextjs-app-router-basics}
+**Réponse :** **Next.js** est un **framework** React : routage, rendu serveur, chargement de données et build en un. Dans l'**App Router**, les dossiers sont des URL : `page.tsx` est une page, `layout.tsx` enveloppe ses enfants, `loading.tsx` et `error.tsx` sont les boundaries Suspense et d'erreur, `[id]` est une partie dynamique, `route.ts` un endpoint d'API. Les composants sont des **Server Components** sauf si le fichier commence par `'use client'`.
+
+**Exemple :**
+
+```text
+app/
+  layout.tsx              → <html><body>{children}</body></html>
+  page.tsx                → /
+  products/[id]/page.tsx  → /products/42
+  products/[id]/loading.tsx
+  api/health/route.ts     → GET /api/health
+```
+
+```tsx
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const product = await getProduct(id);
+  return <Link href="/">{product.name}</Link>;
+}
+```
+
+**Pourquoi c'est un piège :** mettre `'use client'` partout refait une SPA avec plus de complexité.
+
+#### Q90. 🔴 Comment fonctionnent les Server Actions et le cache dans Next.js ? {#nextjs-server-actions-caching}
+**Réponse :** une **Server Action** est une fonction serveur (`'use server'`) appelable depuis un formulaire ou un composant client : pas de route d'API à écrire. C'est un **endpoint public** : vérifiez l'authentification et validez l'entrée à l'intérieur. **Cache** : depuis Next.js 15, `fetch` n'est pas mis en cache par défaut. Dans Next.js 16 avec `cacheComponents` activé, on le demande avec `'use cache'`, on fixe une durée avec `cacheLife`, on étiquette les entrées et on les rafraîchit avec `updateTag` (tout de suite) ou `revalidateTag` (en arrière-plan).
+
+**Exemple :**
+
+```tsx
+// lecture, mise en cache
+async function getProducts() {
+  'use cache';
+  cacheLife('hours');
+  cacheTag('products');
+  return db.product.findMany();
+}
+
+// écriture
+async function createProduct(formData: FormData) {
+  'use server';
+  await requireAdmin();                              // ne jamais faire confiance à l'appelant
+  const data = ProductSchema.parse(Object.fromEntries(formData));
+  await db.product.create({ data });
+  updateTag('products');                             // la prochaine lecture est fraîche
+}
+
+<form action={createProduct}>…</form>
+```
+
+**Pourquoi c'est un piège :** les comportements de cache par défaut ont changé entre les versions 14, 15 et 16. Précisez la version dont vous parlez. Mettre en cache des données propres à un utilisateur sous une clé partagée les expose aux autres.
+
+#### Q91. 🔴 SPA, SSR, SSG ou React Server Components : comment choisir une stratégie de rendu ? {#spa-ssr-ssg-react-server}
+**Réponse :** décidez **page par page**, selon le SEO, la fraîcheur, la personnalisation et l'infrastructure.
+
+| Stratégie | HTML construit | Convient à | Coût |
+|---|---|---|---|
+| **SPA** | dans le navigateur | apps derrière connexion | premier chargement plus lent, SEO faible |
+| **SSG** | au build | docs, marketing | périmé jusqu'au rebuild |
+| **ISR** | au build, puis rafraîchi | catalogues | règles de cache |
+| **SSR** | à chaque requête | pages fraîches, publiques ou personnelles | un serveur à exploiter |
+
+Avec SSR/SSG, la page est visible avant d'être cliquable : l'**hydratation** est React qui attache ses gestionnaires au HTML du serveur. Les **Server Components** sont une idée distincte : des composants qui n'envoient jamais de JavaScript.
+
+**Exemple :**
+
+```text
+Online shop:   home, blog        → SSG
+               product pages     → ISR
+               search results    → SSR
+               back office       → SPA
+```
+
+**Pourquoi c'est un piège :** choisir le SSR « pour la performance » pour un tableau de bord interne ajoute un serveur sans bénéfice.
+
+#### Q92. 🔴 Quand adopter les React Server Components, et que coûtent-ils ? {#adopt-react-server-components-rsc}
+**Réponse :** un **Server Component** s'exécute seulement sur le serveur. Il peut lire une base directement, et son code et ses librairies ne sont **pas** envoyés au navigateur. Il ne peut utiliser ni state, ni effets, ni gestionnaires d'événements : ceux-ci vont dans des **Client Components** (`'use client'`). Gains : bundle plus petit, moins de requêtes en chaîne, streaming. Coûts : deux environnements à comprendre, seules des props sérialisables traversent la frontière, un framework obligatoire, un serveur, des règles de cache.
+
+**Exemple :**
+
+```tsx
+// Server Component : secrets et librairies lourdes restent ici
+export default async function Page() {
+  const product = await db.product.find(1);
+  return (
+    <section>
+      <h1>{product.name}</h1>
+      <AddToCart id={product.id} />   {/* seules des données simples traversent */}
+    </section>
+  );
+}
+
+// AddToCart.tsx
+'use client';
+export function AddToCart({ id }: { id: number }) {
+  const [added, setAdded] = useState(false);
+  return <button onClick={() => setAdded(true)}>{added ? 'Added' : 'Add'}</button>;
+}
+```
+
+**Pourquoi c'est un piège :** un `'use client'` haut dans l'arbre envoie au navigateur tout ce qu'il importe. Descendez-le vers les feuilles.
+
+### 22. Architecture et exercices de conception {#topic-architecture}
+
+**Pensez-y ainsi :** une ville n'est pas une maison géante. Donnez à chaque quartier des frontières claires, des routes communes (le design system) et des règles.
+
+```text
+src/features/{cart,search,account}/   src/shared/{ui,api}/
+```
+
+#### Q93. 🔴 Quand les micro-frontends sont-ils une bonne idée, et quelles sont les alternatives ? {#micro-frontends-good-idea-alternatives}
+**Réponse :** les **micro-frontends** découpent une app web en parties construites et déployées séparément. Ils résolvent un problème de **personnes** (de nombreuses équipes qui se bloquent aux livraisons) ou une migration progressive. Ils ne rendent rien plus rapide ni plus simple : risque de React dupliqué, UI incohérente, authentification et routage plus difficiles, plus de pipelines. Essayez d'abord : un **monorepo modulaire** aux frontières imposées, un design system versionné, des feature flags.
+
+**Exemple :**
+
+```js
+// Module Federation : le shell charge l'app d'une autre équipe à l'exécution
+new ModuleFederationPlugin({
+  name: 'shell',
+  remotes: { checkout: 'checkout@https://cdn.example.com/checkout/remoteEntry.js' },
+  shared: { react: { singleton: true }, 'react-dom': { singleton: true } },  // un seul React
+});
+```
+
+**Pourquoi c'est un piège :** les adopter avec une seule équipe donne tous les coûts sans le bénéfice. Découpez par domaine métier, jamais par composant.
+
+#### R13. 🔴 Concevez un formulaire validé réutilisable, un dropdown multi-sélection avec recherche et un hook `useDebounce`. {#design-reusable-form-dropdown-debounce-hook}
+**Réponse :**
+
+- **Formulaire** : prendre un schéma et des définitions de champs ; React Hook Form + Zod ; erreurs liées avec `aria-describedby` ; désactiver l'envoi pendant l'attente.
+- **Multi-sélection** : contrôlé (`value`, `options`, `onChange`) ; state local pour la recherche et l'ouverture ; clavier (flèches, Entrée, Échap, Retour arrière) ; pattern ARIA **combobox** (ou une librairie éprouvée) ; virtualiser les longues listes.
+- **Hook de debounce** : retarder la valeur et annuler le minuteur dans le nettoyage.
+
+**Exemple :**
+
+```tsx
+function useDebounce<T>(value: T, ms = 300) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);          // la frappe suivante annule celle-ci
+  }, [value, ms]);
+  return debounced;
+}
+
+const q = useDebounce(query);
+useQuery({ queryKey: ['users', q], queryFn: () => search(q), enabled: q.length > 1 });
+```
+
+#### R14. 🔴 Architecturez un dashboard de 100+ pages, une librairie de composants partagée par plusieurs équipes, et un frontend pour 1M+ utilisateurs par jour. {#architect-dashboard-component-library-1m-users}
+**Réponse :** commencez par interroger sur les utilisateurs, les équipes, le SEO et les appareils. Puis :
+
+- **100+ pages** : dossiers par fonctionnalité aux frontières imposées ; routes chargées à la demande ; React Query pour les données serveur ; peu de state global ; un client d'API partagé ; des error boundaries par widget ; tableaux virtualisés.
+- **Librairie partagée** : son propre paquet versionné ; design tokens ; primitives accessibles ; Storybook ; versionnage sémantique et politique de dépréciation.
+- **1M+ utilisateurs** : CDN avec fichiers hashés ; SSR/SSG pour les pages publiques ; budgets de performance et mesure sur utilisateurs réels ; suivi des erreurs ; feature flags avec déploiement progressif ; un backend for frontend pour combiner les appels.
+
+**Exemple :**
+
+```text
+apps/dashboard
+packages/ui          design system (Storybook)
+packages/api-client  types generated from OpenAPI
+packages/config      eslint, tsconfig
+```
+
+**Pourquoi c'est un piège :** énumérer des outils sans dire quel problème chacun résout.
+
+## 🎯 Scénarios réels {#scenarios}
+
+Les scénarios suivent l'ordre des thèmes. Énoncez votre propre diagnostic avant d'ouvrir chaque réponse.
+
+### S1. Le build TypeScript passe, mais la production plante avec une erreur de type {#app-crashes-production-runtime-type}
+- **Symptômes :** le build annonce 0 erreur, pourtant le suivi d'erreurs montre `TypeError: Cannot read properties of undefined` sur une valeur que les types disaient toujours présente.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Chercher un appel `setState` directement dans le corps du rendu (hors d'un
-  gestionnaire d'événement ou d'un effet) — cela déclenche un re-render, qui appelle à nouveau le
-  corps du rendu, qui appelle à nouveau `setState` — ou un `useEffect` dont le tableau de dépendances
-  inclut une valeur que l'effet met lui-même à jour sans aucune garde, de sorte que la mise à jour de
-  chaque exécution déclenche la suivante.
+- **Diagnostic :** les types sont supprimés à l'exécution. Cherchez `as` et `any` près du plantage : une donnée extérieure (API, `localStorage`, librairie non typée) a été déclarée avec une forme que personne n'a vérifiée.
+- **Exemple :**
+
+  ```ts
+  const user = JSON.parse(text) as User;   // le compilateur vous croit
+  user.email.toLowerCase();                // plantage : l'API n'a pas envoyé email
+  ```
+
+- **Résolution :** valider à la frontière avec un schéma (Zod), pour que les mauvaises données échouent là, avec un message clair.
+- **Prévention :** en revue, questionner chaque `as SomeType` sur une donnée extérieure. Par défaut : `unknown` plus validation ([Q22](#unknown-considered-safer-any-typescript), [Q57](#design-typed-api-client-data)).
+
+</details>
+
+### S2. Un build propre, mais l'app plante sur la réponse d'une API tierce {#typescript-build-clean-but-app}
+- **Symptômes :** une API partenaire renvoie parfois `null` dans un champ que votre interface déclare `string`, et une méthode de chaîne dessus plante.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** l'interface a été écrite à la main d'après un exemple de réponse et plaquée sur le JSON. Les types TypeScript sont effacés au build (la même idée que [Java Q37](java-core-jvm.md#type-erasure-break)) : rien ne vérifie la vraie réponse.
+- **Exemple :**
+
+  ```ts
+  interface ApiUser { id: string; email: string }
+  const user = (await res.json()) as ApiUser;
+  user.email.toLowerCase();   // email vaut null pour les comptes non vérifiés
+  ```
+
+- **Résolution :** valider la réponse avec un schéma, apprendre la vraie nullabilité et la typer (`string | null`) pour que le compilateur oblige à la traiter.
+- **Prévention :** traiter toute API non maîtrisée comme `unknown` tant qu'elle n'est pas validée.
+
+</details>
+
+### S3. Après réordonnancement d'une liste, coches et textes saisis passent sur les mauvaises lignes {#items-reorderable-list-occasionally-show}
+- **Symptômes :** dans une liste en glisser-déposer, ou après suppression d'une ligne au milieu, une case cochée ou une valeur saisie apparaît sur un autre élément.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** la `key` est l'index du tableau. React associe les lignes par key : après un réordonnancement, il garde le state de chaque ligne à la même **position** et lui donne seulement d'autres données.
+- **Exemple :**
+
+  ```jsx
+  {todos.map((todo, i) => <TodoRow key={i} todo={todo} />)}
+  ```
+
+- **Résolution :** utiliser un identifiant stable des données : `key={todo.id}`.
+- **Prévention :** interdire par lint les keys par index. Elles ne sont sûres que pour une liste jamais réordonnée, filtrée ni amputée.
+
+</details>
+
+### S4. Un champ de formulaire perd le focus après chaque caractère {#every-keystroke-form-field-loses}
+- **Symptômes :** on tape une lettre et le curseur disparaît. Le bug est apparu après qu'on a « rangé » le code en extrayant un sous-composant.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** un composant est déclaré **à l'intérieur** d'un autre. Chaque rendu du parent crée une nouvelle fonction, donc React voit un nouveau type de composant : il retire l'ancien input (avec focus et state) et en crée un autre. Confirmez avec un effet `[]` dans l'enfant : il s'exécute à chaque frappe.
+- **Exemple :**
+
+  ```tsx
+  function Settings() {
+    const [name, setName] = useState('');
+    function NameField() {                       // nouveau type à chaque rendu
+      return <input value={name} onChange={e => setName(e.target.value)} />;
+    }
+    return <NameField />;
+  }
+  ```
+
+- **Résolution :** déclarer le composant au niveau supérieur du fichier et passer les valeurs en props.
+- **Prévention :** activer `react/no-unstable-nested-components`.
+
+</details>
+
+### S5. Un composant re-rend sans fin et fige l'onglet {#component-enters-infinite-re-render}
+- **Symptômes :** l'onglet ne répond plus ; la console affiche « Maximum update depth exceeded » ou « Too many re-renders ».
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** chercher un `setState` appelé pendant le rendu, ou un effet qui met à jour une valeur présente dans ses propres dépendances. Aussi une dépendance qui est un nouvel objet à chaque rendu.
 - **Exemple :**
 
   ```jsx
   function Broken() {
     const [count, setCount] = useState(0);
-    setCount(count + 1); // appelé directement dans le corps du rendu — pas dans un effet/handler
+    setCount(count + 1);       // rendu → set → rendu → set …
     return <div>{count}</div>;
   }
-  // Le rendu appelle setCount -> déclenche un re-render -> appelle à nouveau setCount -> ... à l'infini.
   ```
 
-- **Résolution :** Déplacer l'appel `setState` dans un gestionnaire d'événement, ou dans un effet avec
-  un tableau de dépendances qui reflète correctement uniquement ce qui doit le déclencher, en ajoutant
-  une condition de garde si la mise à jour ne doit se produire qu'une fois ou sous des conditions
-  précises plutôt qu'à chaque fois que les dépendances de l'effet sont réévaluées comme égales.
-- **Prévention :** L'erreur React "Maximum update depth exceeded" et la règle ESLint
-  `react-hooks/exhaustive-deps` existent toutes deux précisément pour attraper tôt cette classe de bug —
-  gardez cette règle de lint activée plutôt que de la supprimer pour faire taire un avertissement sans
-  le comprendre.
+- **Résolution :** déplacer la mise à jour dans un gestionnaire d'événement. Si elle relève vraiment d'un effet, ajouter une condition. Si la valeur se calcule, la calculer au lieu de la stocker.
+- **Prévention :** garder les règles lint des hooks actives ; ne pas les faire taire.
 
 </details>
 
-### S2. Un compteur affiché via `setInterval` dans `useEffect` montre toujours la même valeur, sans jamais s'incrémenter {#counter-displayed-via-setinterval-inside}
-- **Symptômes :** Un composant met en place `setInterval` dans un `useEffect` pour logger ou afficher
-  périodiquement une valeur de state, mais la valeur affichée ne change jamais par rapport à celle du
-  tout premier rendu, alors que le state réel ailleurs dans l'application s'est depuis mis à jour.
+### S6. Un compteur avec `setInterval` reste bloqué sur la même valeur {#counter-displayed-via-setinterval-inside}
+- **Symptômes :** un minuteur lancé dans `useEffect` devrait compter, mais il passe à 1 et y reste.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Stale closure classique (Q10) — le tableau de dépendances `[]` (vide) de l'effet
-  signifie que le callback de l'interval a été créé exactement une fois, capturant la valeur de
-  `count` du premier rendu, et comme l'effet ne se ré-exécute jamais, cette closure (et son `count`
-  capturé) ne se met jamais à jour non plus.
+- **Diagnostic :** une stale closure ([Q40](#stale-closure-useeffect-dependency-array)). Avec `[]`, le callback a été créé une fois et voit toujours le premier `count`.
 - **Exemple :**
 
   ```jsx
   useEffect(() => {
-    const id = setInterval(() => setCount(count + 1), 1000); // lit `count` depuis cette closure
+    const id = setInterval(() => setCount(count + 1), 1000);  // toujours 0 + 1
     return () => clearInterval(id);
-  }, []); // count n'apparaît jamais ici, donc cette closure — et son `count` — ne se rafraîchit jamais
+  }, []);
   ```
 
-- **Résolution :** Soit ajouter `count` au tableau de dépendances (en acceptant que l'interval soit
-  démonté et recréé à chaque changement de `count`, ce qui est souvent acceptable), soit — la
-  correction la plus robuste pour ce pattern précis — utiliser une mise à jour fonctionnelle du state
-  (`setCount(c => c + 1)`) dans l'interval, qui n'a pas besoin de lire le `count` courant depuis la
-  closure, de sorte que le tableau de dépendances de l'effet peut légitimement rester `[]`.
-- **Prévention :** Traiter les avertissements `react-hooks/exhaustive-deps` comme des bugs à corriger,
-  pas comme du bruit à supprimer avec un commentaire eslint-disable — la règle de lint est
-  spécifiquement conçue pour attraper ce pattern exact de stale closure avant qu'il soit livré.
+- **Résolution :** utiliser `setCount(c => c + 1)` : plus besoin de lire `count`, donc `[]` est correct. Ajouter `count` aux dépendances marche aussi mais relance le minuteur à chaque fois.
+- **Prévention :** traiter les avertissements `exhaustive-deps` comme des bugs.
 
 </details>
 
-### S3. La console log en boucle "Can't perform a React state update on an unmounted component" {#console-repeatedly-logs-perform-react}
-- **Symptômes :** Cet avertissement apparaît, généralement après avoir quitté rapidement une page, ou
-  quand une réponse réseau lente revient après que l'utilisateur est déjà passé à autre chose.
+### S7. Le même appel d'API part deux fois quand un composant apparaît {#api-endpoint-called-twice-single}
+- **Symptômes :** en développement, l'onglet Network montre le même `GET` deux fois. L'équipe ignore si la production fait pareil.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Une opération asynchrone (un fetch, un callback de souscription) a été démarrée
-  pendant que le composant était monté, et son `.then()`/callback appelle `setState` après que le
-  composant a été démonté — l'opération asynchrone ne sait pas, et ne se soucie pas, que son composant
-  a disparu au moment où elle se résout.
+- **Diagnostic :** `StrictMode` monte, démonte et remonte **en développement seulement**, pour révéler les effets sans nettoyage. Si la production appelle aussi deux fois, cherchez une dépendance qui change ou un composant monté deux fois.
 - **Exemple :**
 
   ```text
-  Warning: Can't perform a React state update on an unmounted component. This is a no-op,
-  but it indicates a memory leak in your application. To fix, cancel all subscriptions and
-  asynchronous tasks in a useEffect cleanup function.
-      at UserProfile (UserProfile.jsx:14)
+  GET /api/user  200   first mount
+  GET /api/user  200   StrictMode's second mount
   ```
 
-- **Résolution :** Utiliser un `AbortController` pour réellement annuler le fetch en vol au démontage
-  (via la fonction de cleanup de l'effet), ou, si l'annulation n'est pas disponible pour la source
-  asynchrone concernée, suivre un flag/ref "mounted" et le vérifier avant d'appeler `setState` dans le
-  callback.
-- **Prévention :** Tout effet qui démarre une opération asynchrone devrait avoir une fonction de
-  cleanup qui traite ce qui se passe si cette opération se résout après le démontage — cela devrait
-  faire partie standard de l'écriture de tout effet de data-fetching, et non être ajouté après coup
-  une fois l'avertissement apparu.
+- **Résolution :** rendre l'effet sûr à exécuter deux fois (abandon dans le nettoyage), ou utiliser React Query, qui mutualise les requêtes identiques. Un `POST` déclenché par l'utilisateur va dans le gestionnaire, pas dans un effet.
+- **Prévention :** ne pas retirer `StrictMode` pour masquer le symptôme.
 
 </details>
 
-### S4. Une grande table devient visiblement saccadée (frames perdues, scroll laggy) dès qu'elle atteint quelques milliers de lignes {#large-table-becomes-visibly-janky}
-- **Symptômes :** La performance de scroll est fluide avec un petit jeu de données mais se dégrade
-  fortement quand le nombre de lignes atteint les milliers, bien avant que les données elles-mêmes
-  soient considérées "volumineuses" selon les standards du backend.
+### S8. « Can't perform a React state update on an unmounted component » {#console-repeatedly-logs-perform-react}
+- **Symptômes :** l'avertissement apparaît quand les utilisateurs quittent vite une page sur un réseau lent.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Confirmé avec le Profiler (Q31) — tout le jeu de données est rendu en nœuds DOM
-  réels d'un coup, donc le rendu initial comme tout travail déclenché par le scroll évoluent avec le
-  nombre total de lignes plutôt qu'avec le nombre de lignes visibles.
-- **Exemple :**
-
-  ```text
-  # Flame graph du Profiler React DevTools : chaque <Row> commit à chaque frappe du filtre,
-  # y compris les lignes dont les données n'ont pas changé — 4 000 rendus de Row commités par frappe,
-  # alors que seulement ~20 lignes sont visibles à la fois dans le viewport.
-  ```
-
-- **Résolution :** Introduire la virtualisation de liste (`react-window` ou `react-virtual`), ne
-  rendant que les lignes dans ou près du viewport actuel et recyclant les nœuds DOM pendant le scroll,
-  ce qui rend le coût de rendu à peu près constant quelle que soit la taille totale du jeu de données.
-- **Prévention :** Fixer un seuil explicite de nombre de lignes en code review/conception au-delà
-  duquel tout nouveau composant liste ou table doit être virtualisé dès le départ, plutôt que d'être
-  découvert comme un bug de performance quand le vrai volume de données arrive en production.
-
-</details>
-
-### S5. Taper dans un champ texte est laggy, avec un délai visible entre la frappe et l'apparition du caractère {#typing-text-input-feels-laggy}
-- **Symptômes :** La réactivité perçue d'un input contrôlé se dégrade nettement, surtout dans un
-  formulaire intégré à une page plus grande et complexe.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Vérifier ce qui d'autre re-render comme effet de bord du `onChange` de l'input — le
-  `setState` de l'input lui-même est peu coûteux, mais si ce state vit dans (ou déclenche le re-render
-  d') un grand composant parent dont le sous-arbre n'est pas mémoïsé, chaque frappe déclenche un
-  re-render complet et coûteux de tout ce sous-arbre avant que le caractère n'apparaisse visuellement,
-  puisque le comportement de rendu par défaut de React est synchrone.
+- **Diagnostic :** une requête ou un abonnement lancé par le composant se termine après sa disparition. **React 18 a supprimé cet avertissement** : le voir signale une version plus ancienne. La mise à jour elle-même est inoffensive ; le nettoyage manquant pas forcément (requêtes inutiles, abonnements vivants, réponses dans le désordre).
 - **Exemple :**
 
   ```jsx
-  function Page() {
-    const [text, setText] = useState('');
-    return (
-      <>
-        <input value={text} onChange={e => setText(e.target.value)} />
-        <ExpensiveChart data={text} /> {/* re-render synchrone à chaque frappe */}
-      </>
-    );
-  }
+  useEffect(() => { getUser(id).then(setUser); }, [id]);   // rien ne l'annule
   ```
 
-- **Résolution :** Placer le state de l'input le plus localement possible (colocation, Q16) pour que
-  son `setState` ne re-render que l'input lui-même et son environnement immédiat, pas toute la page ;
-  mémoïser les sous-arbres frères/parents coûteux pour qu'ils ne se re-render pas simplement parce
-  qu'un state local sans rapport a changé ; pour un travail aval réellement coûteux piloté par la
-  valeur de l'input (par ex. filtrer une grande liste pendant la saisie), appliquer un debounce à ce
-  travail ou l'envelopper dans `startTransition` (Q15) pour qu'il ne bloque pas le retour visuel
-  immédiat de l'input lui-même.
-- **Prévention :** Garder par défaut le state d'un input de formulaire colocalisé avec l'input, et
-  traiter tout signalement "taper est laggy" comme une question de placement du state/mémoïsation à
-  profiler immédiatement, plutôt que quelque chose à contourner par du throttling seul.
+- **Résolution :** abandonner la requête ou se désabonner dans le nettoyage ([Q15](#fetch-errors-abort)). Si elle est impossible à annuler, poser un drapeau `ignore` dans le nettoyage et le tester.
+- **Prévention :** tout effet qui démarre quelque chose dit comment l'arrêter. N'ajoutez pas de drapeaux `isMounted` juste pour faire taire un message.
 
 </details>
 
-### S6. Modifier un petit morceau de state global (par ex. basculer le dark mode) provoque un re-render visible sur toute la page {#changing-small-piece-app-wide}
-- **Symptômes :** Le changement d'un seul réglage global (thème, langue, feature flag) provoque un
-  flash/re-render visible sur de larges parties de l'UI qui n'ont rien à voir avec ce réglage.
+### S9. Une valeur affichée diverge de la prop qu'elle devrait montrer {#component-displayed-value-silently-drifts}
+- **Symptômes :** un formulaire d'édition montre parfois d'anciennes données, ou la saisie de l'utilisateur est soudain écrasée.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Tout ce state vit dans un unique Context partagé dont les consommateurs couvrent la
-  majeure partie de l'arbre de composants, et le comportement de Context où tous les consommateurs se
-  re-render à chaque changement (Q19) signifie qu'un seul changement de valeur du Context re-render
-  chaque consommateur, que celui-ci se soucie ou non du champ précis qui a changé.
+- **Diagnostic :** une prop est copiée dans le state et resynchronisée par un effet ([Q41](#copying-prop-local-state-via)) : deux sources de vérité.
 - **Exemple :**
 
   ```jsx
-  <AppContext.Provider value={{ theme, user, flags }}> {/* nouvel objet à chaque rendu */}
-    <App /> {/* chaque consommateur dans l'arbre re-render au changement d'un seul champ */}
-  </AppContext.Provider>
+  const [draft, setDraft] = useState(props.value);
+  useEffect(() => { setDraft(props.value); }, [props.value]);  // efface la saisie de l'utilisateur
   ```
 
-- **Résolution :** Découper le grand context unique en plusieurs contexts plus étroits (un
-  `ThemeContext` séparé d'un `UserContext`, séparé d'un `FeatureFlagsContext`) pour qu'un changement de
-  thème ne re-render que les consommateurs du thème, pas ceux des données utilisateur ; mémoïser
-  l'objet valeur du context avec `useMemo` s'il est recréé inline à chaque rendu du provider que les
-  données sous-jacentes aient changé ou non.
-- **Prévention :** Éviter un unique context "app state" regroupant de nombreuses préoccupations sans
-  rapport — concevoir les frontières de context autour de ce qui doit réellement changer ensemble, dès
-  le départ, plutôt que de consolider par commodité et de découper plus tard quand le coût de
-  re-render devient visible.
+- **Résolution :** affichage seul → utiliser la prop directement. Brouillon modifiable → initialiser une fois et donner `key={entity.id}` au composant.
+- **Prévention :** questionner chaque « prop → state → effet » en revue de code.
 
 </details>
 
-### S7. L'application plante en production avec une erreur de type à l'exécution, alors que le build TypeScript passe proprement {#app-crashes-production-runtime-type}
-- **Symptômes :** `TypeScript compiled with 0 errors`, pourtant un outil de suivi d'erreurs en
-  production montre un `TypeError: cannot read property 'x' of undefined` sur une valeur que le
-  système de types prétendait toujours présente.
+### S10. Une app ouverte longtemps ralentit jusqu'au plantage de l'onglet {#long-lived-single-page-app}
+- **Symptômes :** un dashboard ouvert toute la journée devient lent ; la mémoire grimpe à chaque rafraîchissement ou changement de page ; des gestionnaires se déclenchent plusieurs fois.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Chercher dans le code environnant des assertions de type `as` ou des `any` — une
-  cause racine courante est une donnée venant d'une frontière externe (une réponse d'API,
-  `localStorage`, une bibliothèque tierce sans types) qui est forcée par un cast (`as User`) au lieu
-  d'être validée, de sorte que TypeScript a fait confiance à l'assertion à la compilation sans qu'aucune
-  vérification runtime ne confirme jamais que la forme réelle correspondait.
+- **Diagnostic :** comparer deux **heap snapshots** (DevTools → Memory) avant et après une action répétée. Causes habituelles : écouteurs, intervalles ou sockets jamais retirés ; listes qui ne font que grandir ; caches au niveau module retenant d'anciennes données.
 - **Exemple :**
 
-  ```ts
-  const user = JSON.parse(response) as User; // le compilateur fait confiance sans condition
-  user.email.toLowerCase(); // TypeError: Cannot read properties of undefined — l'API a omis `email`
+  ```tsx
+  useEffect(() => {
+    const onMessage = (m: Message) => setMessages(all => [...all, m]);  // grossit sans fin
+    socket.on('message', onMessage);                                    // jamais retiré
+  }, []);
   ```
 
-- **Résolution :** Remplacer l'assertion non vérifiée par une validation runtime à la frontière (une
-  bibliothèque de schémas comme Zod, ou au minimum des vérifications de forme explicites) pour qu'une
-  réponse non conforme échoue bruyamment et précisément à la frontière, plutôt que de propager une
-  valeur mal typée profondément dans l'application jusqu'à un plantage ailleurs sans rapport.
-- **Prévention :** Traiter tout `as SomeType` sur des données provenant de l'extérieur du contrôle de
-  la codebase comme un signal de code review nécessitant une justification — `unknown` plus une
-  validation explicite (Q26, Q34) devrait être le pattern par défaut pour toute frontière de données
-  externe, et non une mesure de durcissement occasionnelle.
+- **Résolution :** retirer l'écouteur au nettoyage (`return () => socket.off('message', onMessage)`), ne garder que les N derniers éléments, abandonner les requêtes. Remesurer : la mémoire reste stable.
+- **Prévention :** garder `StrictMode`, ajouter un test d'endurance pour les écrans longue durée, vérifier que chaque `subscribe` a son `unsubscribe`.
 
 </details>
 
-### S8. Les résultats de recherche affichent parfois ceux d'une requête précédente, déjà abandonnée {#search-results-occasionally-show-results}
-- **Symptômes :** Taper rapidement dans un champ de recherche fait parfois revenir (ou clignoter) les
-  résultats affichés vers ceux d'une requête antérieure, plus courte, alors que l'input lui-même
-  montre le dernier texte saisi.
+### S11. Faire descendre une nouvelle valeur sur cinq niveaux donne un énorme diff {#refactor-pass-new-value-five}
+- **Symptômes :** pour donner une valeur à un composant profond, chaque composant sur le chemin doit changer, alors qu'aucun ne l'utilise.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Une race condition entre des réponses réseau dans le désordre — chaque frappe
-  déclenche un nouveau fetch, mais rien ne garantit que les réponses réseau se résolvent dans l'ordre
-  d'envoi ; si l'effet fait naïvement `fetch(query).then(setResults)` à chaque frappe sans annulation
-  ni vérification d'ordre, une réponse plus lente pour une requête antérieure peut se résoudre *après*
-  une réponse plus rapide pour la dernière requête, écrasant les résultats corrects et plus récents
-  par des résultats périmés.
+- **Diagnostic :** le prop drilling ([Q34](#prop-drilling-decide-lifting-state)) est devenu coûteux.
+- **Exemple :**
+
+  ```jsx
+  <Page locale={locale}><Layout locale={locale}><Sidebar locale={locale}>
+    <Widget locale={locale} />
+  </Sidebar></Layout></Page>
+  ```
+
+- **Résolution :** d'abord la composition (`children`). Pour des valeurs lues partout et rarement modifiées (utilisateur, thème, langue), Context ; pour un state volumineux ou très changeant, un store ([Q59](#decide-context-usereducer-dedicated-state)).
+- **Prévention :** en ajoutant une valeur, se demander quels composants en ont vraiment besoin.
+
+</details>
+
+### S12. Basculer le mode sombre re-rend toute l'application {#changing-small-piece-app-wide}
+- **Symptômes :** changer un réglage global fait re-rendre et saccader de grandes parties de la page sans rapport.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** un seul gros contexte contient tout ; chaque lecteur re-rend quand une partie change ([Q47](#performance-pitfall-react-context-become)).
+- **Exemple :**
+
+  ```jsx
+  <AppContext value={{ theme, user, flags }}>   {/* nouvel objet à chaque rendu */}
+    <App />
+  </AppContext>
+  ```
+
+- **Résolution :** découper en `ThemeContext`, `UserContext`, `FlagsContext` ; mémoïser chaque valeur. Pour un thème, des variables CSS sur `<html>` évitent souvent tout re-rendu.
+- **Prévention :** ne regrouper dans un contexte que ce qui change ensemble.
+
+</details>
+
+### S13. La recherche affiche parfois les résultats d'une requête plus ancienne {#search-results-occasionally-show-results}
+- **Symptômes :** après une saisie rapide, la liste revient aux résultats d'un mot plus court, alors que le champ montre le mot entier.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** une **race condition** : les réponses n'arrivent pas dans l'ordre des requêtes. Une réponse lente pour « pa » arrive après celle de « panier ».
 - **Exemple :**
 
   ```jsx
   useEffect(() => {
     fetch(`/search?q=${query}`).then(r => r.json()).then(setResults);
-    // pas d'annulation — une réponse lente pour une requête antérieure, plus courte, peut se résoudre après
-    // une réponse plus rapide pour la dernière requête, l'écrasant avec des résultats périmés
   }, [query]);
   ```
 
-- **Résolution :** Utiliser `AbortController` pour annuler la requête précédente quand une nouvelle
-  démarre (la fonction de cleanup de l'effet abandonnant le fetch précédent, même mécanisme que S3),
-  ou suivre à quelle requête correspond la réponse la plus récente et ignorer/écarter toute réponse
-  qui ne correspond pas à la requête courante au moment où elle se résout.
-- **Prévention :** Tout effet qui fetch selon une entrée changeant rapidement (recherche à la frappe,
-  changements rapides de filtres) a besoin dès le départ d'une gestion explicite des réponses dans le
-  désordre — c'est assez courant pour que de nombreuses bibliothèques de data-fetching (React Query
-  incluse) la gèrent automatiquement, ce qui est en soi une raison de les préférer aux effets de fetch
-  faits à la main pour ce pattern précis.
+- **Résolution :** abandonner la requête précédente dans le nettoyage, ou utiliser React Query avec `query` dans la clé. Le debounce réduit le nombre de requêtes mais ne corrige pas l'ordre.
+- **Prévention :** tout fetch piloté par une entrée qui change vite doit prévoir les réponses dans le désordre.
 
 </details>
 
-### S9. Un endpoint d'API est appelé deux fois pour ce qui devrait être un seul montage de composant {#api-endpoint-called-twice-single}
-- **Symptômes :** L'onglet Réseau montre la même requête GET partant deux fois en succession rapide
-  quand un composant fait son premier rendu, en développement spécifiquement (et l'équipe se demande si
-  cela arrive aussi en production).
+### S14. Après modification d'une fiche, la liste montre encore l'ancienne donnée {#after-editing-record-list-page}
+- **Symptômes :** vous renommez un client, revenez à la liste et voyez l'ancien nom jusqu'au rechargement.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** En développement, le `StrictMode` de React double-invoque délibérément certains
-  comportements équivalents au cycle de vie (monter, démonter et remonter un composant, donc
-  ré-exécuter les effets) spécifiquement pour aider à faire remonter les effets qui ne sont pas
-  correctement nettoyés — c'est un comportement intentionnel, propre au développement, pas un bug de
-  production, *si* la fonction de cleanup de l'effet annule/défait correctement le travail de la
-  première invocation. Si cela arrive aussi en production, la cause réelle est plus probablement un
-  tableau de dépendances manquant ou incorrect provoquant une vraie exécution en double de l'effet en
-  dehors de la double invocation délibérée du `StrictMode`.
-- **Exemple :**
-
-  ```text
-  # Onglet Réseau en développement :
-  GET /api/user   200   (déclenché au mount)
-  GET /api/user   200   (déclenché à nouveau, ~0ms plus tard — double invocation délibérée du StrictMode)
-  ```
-
-- **Résolution :** Pour le cas `StrictMode`, cela indique généralement que l'effet de bord de l'effet
-  (le fetch) n'a pas d'étape de cleanup et n'en a pas forcément besoin pour être "correct" en soi,
-  mais il vaut la peine de confirmer que l'appel en double est réellement inoffensif (idempotent,
-  sans écriture en double) — pour un effet qui modifie des données, c'est exactement le cas où un
-  cleanup correct (annuler le premier fetch) compte. Pour un vrai doublon en production, corriger le
-  tableau de dépendances ou ajouter une garde contre une requête en vol en double pour la même requête.
-- **Prévention :** Ne pas désactiver `StrictMode` pour faire disparaître le symptôme — le traiter
-  comme le signal voulu pour vérifier que le cleanup des effets est correct, puisque le bug sous-jacent
-  qu'il révèle (un effet sans cleanup approprié) est un vrai problème latent même s'il ne duplique pas
-  visiblement un appel en production aujourd'hui.
-
-</details>
-
-### S10. Un refactor pour passer une nouvelle valeur à travers cinq couches de composants devient un gros diff sujet aux erreurs {#refactor-pass-new-value-five}
-- **Symptômes :** Ajouter une nouvelle donnée dont un composant profondément imbriqué a besoin oblige
-  à toucher l'interface de props de chaque composant intermédiaire sur le chemin, pour une donnée que
-  ces composants intermédiaires n'utilisent pas par ailleurs.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** C'est du prop drilling (Q16) arrivé au point où il est activement coûteux — la
-  structure de l'arbre de composants ne correspond pas à la portée réelle de pertinence de la donnée,
-  et chaque changement futur de cette valeur répète le même diff large et fragile.
-- **Exemple :**
-
-  ```jsx
-  // Ajouter `locale` oblige à toucher chaque couche du chemin, même celles qui ne l'utilisent jamais :
-  <Page locale={locale}>
-    <Layout locale={locale}>
-      <Sidebar locale={locale}>
-        <Widget locale={locale} />
-      </Sidebar>
-    </Layout>
-  </Page>
-  ```
-
-- **Résolution :** Pour des données réellement nécessaires largement et changeant rarement
-  (utilisateur courant, thème, locale), introduire un Context à un ancêtre approprié pour que seuls
-  les composants qui ont réellement besoin de la valeur la consomment directement, contournant
-  entièrement les couches intermédiaires ; pour un state partagé qui change fréquemment ou volumineux,
-  c'est le moment d'évaluer une bibliothèque de state dédiée (Q33) plutôt que de le résoudre avec
-  Context seul.
-- **Prévention :** Traiter "cette valeur doit-elle traverser des composants qui ne l'utilisent pas"
-  comme une question de conception dès l'introduction d'une dépendance de données, et pas seulement
-  quand le drilling s'est déjà étendu sur cinq couches et que le refactoring devient coûteux.
-
-</details>
-
-### S11. Une erreur levée dans le gestionnaire `onClick` d'un bouton fait planter toute la page au lieu d'être capturée par l'error boundary de l'application {#error-thrown-inside-button-onclick}
-- **Symptômes :** L'équipe a ajouté une error boundary enveloppant l'application spécifiquement pour
-  éviter un plantage de page entière sur des erreurs inattendues, mais un bug dans un gestionnaire
-  `onClick` produit toujours un écran blanc (ou une erreur console non gérée) au lieu de l'UI de repli
-  attendue.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Les error boundaries ne capturent pas les erreurs des gestionnaires d'événements
-  par conception (Q22) — le gestionnaire s'exécute hors de la phase de rendu de React, après un rendu
-  réussi, ce n'est donc simplement pas quelque chose que le mécanisme `componentDidCatch` de la
-  boundary observe.
-- **Exemple :**
-
-  ```jsx
-  <ErrorBoundary>
-    <button onClick={() => { throw new Error('boom'); }}>Click</button>
-  </ErrorBoundary>
-  // La boundary ne voit jamais cela — elle n'enveloppe que le rendu/cycle de vie, pas les gestionnaires d'événements.
-  ```
-
-- **Résolution :** Ajouter un `try`/`catch` explicite dans le gestionnaire d'événement lui-même (ou
-  la fonction qu'il appelle) pour tout ce qui peut raisonnablement lever une exception, en traitant
-  l'erreur localement (affichage d'un message inline, logging) plutôt que d'attendre que la boundary la
-  capture.
-- **Prévention :** Documenter clairement (dans les conventions d'équipe, pas seulement en savoir
-  tribal) que les error boundaries ne couvrent que le chemin rendu/cycle de vie, et que les
-  gestionnaires d'événements et le code asynchrone ont besoin de leur propre gestion d'erreurs
-  explicite — c'est un malentendu réellement courant qui mérite d'être signalé directement lors de
-  l'onboarding ou de la code review la première fois qu'il se présente.
-
-</details>
-
-### S12. Le temps de chargement initial de la page est lent, et l'onglet Réseau montre un unique très gros bundle JavaScript {#initial-page-load-time-slow}
-- **Symptômes :** Le time-to-interactive est élevé même sur une connexion rapide, et le bundle
-  analyzer montre un seul gros `main.js` contenant du code de routes/fonctionnalités que la plupart des
-  utilisateurs sur cette page initiale ne visitent jamais.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Aucun code splitting n'est en place — chaque route et fonctionnalité, y compris
-  celles rarement utilisées (un panneau d'admin, une page de réglages, la dépendance lourde d'une
-  modale rarement ouverte), est incluse dans le chargement initial que la page courante en ait besoin
-  ou non.
-- **Exemple :**
-
-  ```bash
-  $ npx source-map-explorer build/static/js/main.*.js
-  # main.js: 3.8 MB — inclut le panneau d'admin, l'éditeur de texte riche et une bibliothèque de
-  # graphiques, dont aucun n'est jamais rendu par la landing page (la route la plus visitée).
-  ```
-
-- **Résolution :** Introduire au minimum un code splitting au niveau des routes avec `React.lazy` et
-  `Suspense` (Q21), pour que le code de chaque route soit un chunk séparé récupéré seulement lors de la
-  navigation ; pour les fonctionnalités individuelles particulièrement lourdes au sein d'une route (un
-  éditeur de texte riche, une bibliothèque de graphiques), les extraire aussi et les charger
-  paresseusement à l'interaction (par ex. seulement quand un onglet précis est ouvert) plutôt que de
-  les inclure dans la route qui contient simplement l'option de les ouvrir.
-- **Prévention :** Exécuter un bundle analyzer dans le processus régulier de build/review (pas
-  seulement une fois, rétroactivement) pour qu'une grosse nouvelle dépendance ajoutée au bundle
-  initial soit attrapée dès la PR qui l'introduit.
-
-</details>
-
-### S13. Un refactor qui ne change aucun comportement visible par l'utilisateur casse une grande partie de la suite de tests {#refactor-doesn-change-any-user}
-- **Symptômes :** Renommer une variable de state interne, convertir un composant de `useState` à
-  `useReducer` en interne, ou restructurer la façon dont un composant est composé en interne — rien de
-  tout cela ne change ce que l'utilisateur voit ou peut faire — fait échouer de nombreux tests.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** La suite de tests vérifie des détails d'implémentation (forme du state interne,
-  appels de méthodes internes spécifiques, structure d'arbre de composants en shallow rendering) plutôt
-  que le comportement observable par l'utilisateur — l'anti-pattern décrit en Q30, souvent issu
-  d'utilitaires/patterns de test qui encouragent à fouiller dans les internes d'un composant plutôt que
-  d'interagir avec lui comme le ferait un utilisateur.
-- **Exemple :**
-
-  ```jsx
-  // Casse lors d'un refactor interne valide de useState vers useReducer :
-  expect(wrapper.instance().state.isOpen).toBe(true);
-
-  // Survit au même refactor :
-  expect(screen.getByRole('dialog')).toBeVisible();
-  ```
-
-- **Résolution :** Réécrire les tests fragiles pour qu'ils interagissent avec le rendu comme le
-  ferait un utilisateur (trouver par rôle/texte/label, cliquer, taper, vérifier ce qui est visible),
-  ce qui devrait alors survivre au refactor interne sans changement puisque le comportement visible par
-  l'utilisateur n'a réellement pas changé.
-- **Prévention :** Adopter les priorités de requêtes de Testing Library (préférer
-  `getByRole`/`getByLabelText` à `getByTestId`, et préférer fortement l'un ou l'autre à la fouille dans
-  les internes du composant) comme convention d'équipe dès le départ, et considérer "ce test passe-t-il
-  encore après un refactor valide qui préserve le comportement" comme le vrai critère d'un bon test, et
-  non "passe-t-il maintenant".
-
-</details>
-
-### S14. Les éléments d'une liste réordonnable affichent parfois un mauvais contenu, ou perdent leur state d'input local, après un réordonnancement {#items-reorderable-list-occasionally-show}
-- **Symptômes :** Une liste en drag-to-reorder, ou une liste où des éléments peuvent être
-  insérés/supprimés au milieu, montre un décalage après réordonnancement — l'état d'une case à cocher
-  d'un élément, ou la valeur saisie dans un input, apparaît attaché à la mauvaise ligne après le
-  réordonnancement.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** Vérifier la prop `key` utilisée pour la liste — c'est le symptôme classique de
-  l'utilisation de l'index du tableau comme `key` pour une liste qui se réordonne : React associe les
-  nœuds DOM (et leur state interne) aux positions de la liste par key d'un rendu à l'autre, et si la
-  key est l'index plutôt qu'un identifiant stable par élément, réordonner les données sous-jacentes ne
-  réordonne pas réellement quel nœud DOM/state React associe à quel élément — cela change seulement
-  quelles données sont rendues à chaque index existant, laissant tout state local par élément derrière
-  à l'ancienne position.
-- **Exemple :**
-
-  ```jsx
-  {todos.map((todo, i) => (
-    <TodoRow key={i} todo={todo} /> // réordonner `todos` ne réordonne pas quel nœud DOM/state
-  ))}                                // React associe à quel élément — cela re-render simplement
-                                     // le même index de nœud avec des données différentes
-  ```
-
-- **Résolution :** Utiliser un identifiant stable et unique issu des données réelles (un ID de base
-  de données, un UUID) comme `key`, et non l'index du tableau, pour que React suive correctement quelle
-  instance rendue correspond à quel élément logique à travers réordonnancements, insertions et
-  suppressions.
-- **Prévention :** Traiter "l'index du tableau comme key" comme un anti-pattern signalé par le lint
-  pour toute liste qui peut être réordonnée, filtrée, ou avoir des éléments insérés/supprimés ailleurs
-  qu'à la fin — c'est un choix correct et inoffensif uniquement pour une liste réellement statique, en
-  ajout seul, jamais réordonnée, et cette exception est assez étroite pour que le réflexe par défaut d'un
-  vrai ID soit l'habitude la plus sûre dans tous les cas.
-
-</details>
-
-### S15. La valeur affichée par un composant dérive silencieusement de la prop qu'il était censé refléter {#component-displayed-value-silently-drifts}
-- **Symptômes :** Un composant qui copie une prop entrante dans un state local (pour permettre une
-  édition locale avant sauvegarde) affiche parfois des données périmées après la mise à jour de la prop
-  ailleurs, ou perd une modification locale en cours de l'utilisateur quand la prop se met à jour pour
-  une raison sans rapport.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** C'est exactement l'anti-pattern de Q17 — synchroniser une prop dans le state via
-  `useEffect` crée deux sources de vérité, et la synchronisation par effet introduit un écart de cycle
-  de rendu (et un risque d'écrasement) entre la valeur courante réelle de la prop et le state local qui
-  la reflète.
-- **Exemple :**
-
-  ```jsx
-  const [draft, setDraft] = useState(props.value);
-  useEffect(() => { setDraft(props.value); }, [props.value]);
-  // Une mise à jour de prop arrivant entre "l'utilisateur commence à éditer" et "l'effet s'exécute" peut
-  // écraser silencieusement sa modification en cours, ou afficher brièvement l'ancienne valeur à l'écran.
-  ```
-
-- **Résolution :** Si le composant n'a pas réellement besoin de diverger de la prop (il ne fait que
-  l'afficher), supprimer entièrement le couple state local/effet et dériver la valeur affichée
-  directement de la prop pendant le rendu. Si une divergence locale est réellement nécessaire (un
-  brouillon éditable), utiliser une prop `key` sur le composant liée à ce qui identifie "une nouvelle
-  valeur source" (par ex. l'ID de l'entité) pour que React remonte le composant avec un state local
-  neuf exactement quand la source change, plutôt que d'essayer de réconcilier l'ancien state local avec
-  une nouvelle prop via un effet.
-- **Prévention :** Traiter "un state local initialisé depuis une prop, gardé synchronisé via
-  `useEffect`" comme une odeur de conception à questionner immédiatement en review — c'est rarement la
-  solution correcte la plus simple au problème qui l'a motivée, et le pattern `key`-remount ou la
-  simple dérivation la remplace presque toujours plus simplement et plus correctement.
-
-</details>
-
-### S16. Le build TypeScript est propre, mais l'application plante au parsing de la réponse d'une API tierce {#typescript-build-clean-but-app}
-- **Symptômes :** Une API externe récemment intégrée retourne parfois un champ à `null` là où
-  l'interface TypeScript le déclare comme un `string` obligatoire, et l'application plante en essayant
-  d'appeler une méthode de string dessus — le compilateur ne l'a jamais signalé car il n'a aucun moyen
-  de vérifier qu'une réponse HTTP externe correspond réellement à une interface écrite à la main.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** L'interface décrivant la réponse de l'API a été écrite à la main (ou générée une
-  fois à partir d'un exemple de réponse) et assertée sur le JSON parsé, plutôt que validée — les types
-  TypeScript sont effacés à la compilation ([Java Q27](java-core-jvm.md#type-erasure-break), le point sur l'effacement s'applique ici par
-  analogie) et n'offrent aucune garantie à l'exécution ; un décalage entre le type déclaré et la forme
-  réelle de la réponse est invisible pour le compilateur et ne se manifeste que lorsque la donnée non
-  conforme est réellement utilisée.
-- **Exemple :**
-
-  ```ts
-  interface ApiUser { id: string; email: string; } // écrit à la main, jamais réellement vérifié
-  const user = (await res.json()) as ApiUser;
-  user.email.toLowerCase(); // l'API retourne `email: null` pour les comptes non vérifiés — plante ici
-  ```
-
-- **Résolution :** Ajouter une validation de schéma runtime (Zod, ou équivalent) au moment où la
-  réponse est parsée, pour qu'un décalage de forme soit attrapé immédiatement avec une erreur claire
-  identifiant exactement quel champ ne correspondait pas, au lieu de se manifester plus tard par un
-  plantage d'apparence sans rapport, profondément dans l'arbre de composants ; décider explicitement (et
-  typer en conséquence, par ex. `string | null`) comment le champ doit réellement être traité une fois
-  sa vraie nullabilité connue.
-- **Prévention :** Toute donnée traversant une frontière de confiance depuis l'extérieur du contrôle
-  de la codebase (une API tierce, en particulier dont l'équipe ne contrôle pas le contrat) devrait être
-  traitée comme `unknown` et validée à la frontière par défaut (Q26, Q34) — une interface écrite à la
-  main sans vérification runtime est une promesse que le compilateur fait au nom de la codebase et qu'il
-  n'a aucune capacité réelle de tenir.
-
-</details>
-
-### S17. La console affiche "Text content does not match server-rendered HTML" et la page clignote ou s'affiche mal après le chargement {#console-shows-text-content-match}
-- **Symptômes :** Sur une page rendue côté serveur (Next.js/Remix), la console logue `Hydration failed
-  because the server rendered HTML didn't match the client` (ou "Text content does not match").
-  Les utilisateurs voient un flash de la mauvaise valeur — la mauvaise heure, un header déconnecté pour
-  un utilisateur connecté — et parfois React écarte le HTML serveur et re-render tout le sous-arbre
-  côté client, perdant le bénéfice de performance du SSR. Cela ne se reproduit jamais dans un build de
-  dev purement rendu côté client.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** L'hydratation exige que le *premier rendu client* produise exactement le balisage
-  envoyé par le serveur. Tout ce qui diffère entre les deux environnements casse cela : `Date.now()`,
-  `new Date()` formaté dans le fuseau horaire du serveur vs celui du navigateur,
-  `Math.random()`/`crypto.randomUUID()` pour des ids, des vérifications `window`/`localStorage` (branches
-  `typeof window !== "undefined"`), le formatage selon la locale, ou un imbrication HTML invalide (un
-  `<div>` dans un `<p>` que le navigateur "répare"). Lire le diff affiché dans l'overlay de dev pour
-  trouver l'élément, puis chercher l'une de ces entrées dans son chemin de rendu.
+- **Diagnostic :** le cache ignore que votre écriture a changé la liste ([Q55](#query-keys-react-query-tanstack)). Rien ne l'a invalidée, ou la clé d'invalidation ne correspond pas à celle de la liste. Les DevTools de React Query montrent la liste encore « fresh ».
 - **Exemple :**
 
   ```tsx
-  function Greeting() {
-    const hour = new Date().getHours();                 // serveur : UTC, client : fuseau horaire de l'utilisateur
-    const theme = localStorage.getItem("theme") ?? "light";  // lève une exception sur le serveur / diffère côté client
-    return <p className={theme}>{hour < 12 ? "Good morning" : "Good afternoon"}</p>;
-  }
+  const update = useMutation({ mutationFn: api.updateCustomer });   // aucune gestion du cache
+  // liste : ['customer-list', { page }]     détail : ['customer', id]
   ```
 
-- **Résolution :** Rendre le premier rendu déterministe et déplacer les valeurs spécifiques à
-  l'environnement après l'hydratation : lire les données propres au navigateur dans `useEffect` (le
-  state démarre avec la valeur par défaut sûre côté serveur et est mis à jour une fois monté), utiliser
-  `useId` pour les ids générés, passer le timestamp/la locale calculés côté serveur en prop pour que les
-  deux côtés formatent la même valeur, et corriger l'imbrication invalide. Pour un widget réellement
-  client-only, le rendre via un wrapper client-only (import dynamique avec SSR désactivé) ou utiliser
-  `suppressHydrationWarning` uniquement pour des différences inévitables sur un seul élément comme un
-  timestamp. Vérifier que la console est propre sur un rechargement forcé avec le build de production.
-- **Prévention :** Linter `window`/`Date.now`/`Math.random` dans les chemins de rendu des composants
-  SSR, exécuter la suite E2E contre le build SSR de production et échouer sur les erreurs d'hydratation
-  de la console, et traiter "le rendu doit être pur et identique des deux côtés" comme une règle de
-  conception de composant (Q6).
+- **Résolution :** restructurer les clés en `['customers','list',…]` et `['customers','detail',id]`, puis invalider `['customers']` dans `onSuccess`. Pour un retour immédiat, `setQueryData` avec la fiche renvoyée.
+- **Prévention :** garder une fabrique de clés près des fonctions d'API ; pour chaque mutation, demander « quels écrans affichent ceci ? ».
 
 </details>
 
-### S18. Chaque frappe dans un champ de formulaire fait perdre le focus après un caractère {#every-keystroke-form-field-loses}
-- **Symptômes :** Dans un formulaire de réglages, taper dans un input fonctionne pour un caractère puis
-  le curseur disparaît ; l'utilisateur doit cliquer à nouveau pour chaque caractère. Le state local
-  dans le champ (une position de scroll, un dropdown ouvert) se réinitialise aussi à chaque frappe. Le
-  bug est apparu après qu'un développeur a "rangé" le fichier en extrayant un sous-composant.
+### S15. Un bouton « like » optimiste clignote et affiche un mauvais compte {#like-button-optimistic-update-flickers}
+- **Symptômes :** au double clic, le compte monte et descend ; sur un mauvais réseau, il affiche « aimé » alors que rien n'est enregistré.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** L'input est **démonté puis remonté** à chaque rendu. React identifie un composant
-  par son *type* à une position de l'arbre ; si une fonction composant est définie *à l'intérieur* du
-  corps d'un autre composant, c'est une toute nouvelle fonction (un nouveau type) à chaque rendu du
-  parent, donc React écarte l'ancien sous-arbre — nœud DOM, focus et state inclus — et en construit un
-  nouveau. Le parent re-render à chaque frappe car le state y vit. Confirmer dans le Profiler ou en
-  loggant dans un effet avec des deps `[]` dans l'enfant : il se déclenche à chaque frappe (la règle
-  key/identité de Q12 s'applique aussi aux types).
-- **Exemple :**
-
-  ```tsx
-  function Settings() {
-    const [name, setName] = useState("");
-
-    function NameField() {                     // nouveau type de composant à chaque rendu de Settings
-      return <input value={name} onChange={e => setName(e.target.value)} />;
-    }
-
-    return <NameField />;                      // démonté et remonté à chaque frappe
-  }
-  ```
-
-- **Résolution :** Définir le composant au niveau du module et lui passer en props ce dont il a besoin
-  (ou l'appeler comme une simple fonction retournant du JSX s'il doit faire une closure sur des valeurs
-  locales, ce qui évite de créer un nouveau type de composant). Vérifier en tapant une longue chaîne
-  sans perdre le focus et avec un log d'effet de mount qui ne se déclenche qu'une fois.
-- **Prévention :** Activer `react/no-unstable-nested-components` dans ESLint, relire tout composant
-  déclaré à l'intérieur d'un autre, et colocaliser les petits sous-composants dans le même *fichier* —
-  pas dans la même fonction.
-
-</details>
-
-### S19. Un bouton "like" avec mise à jour optimiste clignote et affiche finalement un mauvais compteur {#like-button-optimistic-update-flickers}
-- **Symptômes :** Les utilisateurs double-cliquent sur un bouton like. Le compteur monte, redescend,
-  remonte, puis se stabilise sur une valeur qui ne correspond pas au serveur après un rafraîchissement.
-  Sur des connexions mobiles instables, l'UI affiche "liked" alors que la requête a échoué et que rien
-  n'a été sauvegardé.
-
-> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
-
-<details markdown="1">
-<summary>Afficher diagnostic, résolution & prévention</summary>
-
-- **Diagnostic :** La mise à jour optimiste écrit dans le cache/state mais ne gère pas trois choses :
-  (1) les **refetches en vol** qui se terminent après l'écriture optimiste et l'écrasent avec l'ancienne
-  valeur serveur (le clignotement), (2) le **rollback** quand la requête échoue — sans `onError`
-  restaurant la valeur précédente, le mauvais état reste, et (3) les **mutations concurrentes** dont les
-  réponses arrivent dans le désordre, chacune appliquant un résultat calculé à partir d'un snapshot
-  périmé (la réserve de Q23 : les valeurs optimistes sont des prédictions). Reproduire avec l'onglet
-  Réseau bridé et des requêtes retardées de façon inégale.
+- **Diagnostic :** trois choses manquent : annuler les rechargements qui écrasent la supposition, **revenir en arrière** en cas d'échec, et gérer plusieurs clics dont les réponses arrivent dans le désordre.
 - **Exemple :**
 
   ```tsx
   useMutation({
     mutationFn: api.like,
-    onMutate: (id) => {
-      qc.setQueryData<Post>(["post", id], p => p && { ...p, likes: p.likes + 1 });   // pas de snapshot, pas d'annulation
-    },
-    // pas de rollback onError ; pas d'invalidation onSettled
+    onMutate: id => {
+      qc.setQueryData<Post>(['post', id], p => p && { ...p, likes: p.likes + 1 });
+    },                              // ni annulation, ni sauvegarde, ni onError
   });
   ```
 
-- **Résolution :** Suivre le pattern optimiste complet : dans `onMutate`, annuler les refetches en
-  cours pour cette key (`await qc.cancelQueries`), faire un snapshot de la valeur précédente et le
-  retourner comme contexte ; dans `onError`, restaurer le snapshot ; dans `onSettled`, invalider la key
-  pour que le cache converge vers la vérité du serveur. Empêcher la double soumission en désactivant le
-  bouton pendant pending, et envoyer une clé d'idempotence ou un *état* désiré (`liked: true`) plutôt
-  qu'un incrément pour que les retries ne comptent pas deux fois. Vérifier avec un test en réseau bridé :
-  clics rapides, puis échec forcé — l'UI revient à l'état correct.
-- **Prévention :** Mettre les mutations optimistes dans un unique pattern de hook partagé, rendre les
-  mutations idempotentes côté serveur, et ajouter un test avec une réponse mock retardée/échouée pour
-  chaque interaction optimiste.
+- **Résolution :** dans `onMutate`, `cancelQueries`, sauvegarder l'ancienne valeur et écrire la supposition ; dans `onError`, la restaurer ; dans `onSettled`, invalider. Envoyer l'état voulu (`liked: true`) plutôt que « +1 », pour qu'une nouvelle tentative ne compte pas double.
+- **Prévention :** un seul pattern partagé pour les mises à jour optimistes, et un test avec une réponse simulée lente et en échec.
 
 </details>
 
-### S20. Le bundle JavaScript initial a doublé après un refactor "inoffensif" ; le score Lighthouse a chuté {#initial-javascript-bundle-doubled-after}
-- **Symptômes :** Après l'ajout d'un petit import utilitaire, le bundle principal est passé d'environ
-  300 KB à environ 900 KB (gzip), le temps de premier chargement sur mobile a glissé de plusieurs
-  secondes, et le contrôle de taille de bundle de la CI (ou Lighthouse) a commencé à alerter. Le code
-  modifié n'importe qu'une icône et une fonction utilitaire.
+### S16. Une erreur dans `onClick` n'est pas attrapée par l'error boundary {#error-thrown-inside-button-onclick}
+- **Symptômes :** l'app a une error boundary, pourtant un bug dans un gestionnaire de clic n'affiche aucun repli : juste une erreur en console et un bouton sans effet.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Ouvrir un bundle analyzer (`vite-bundle-visualizer`, `webpack-bundle-analyzer`,
-  `source-map-explorer`) et trouver le gros chunk. Coupables typiques : un **barrel file**
-  (`components/index.ts` réexportant tout) ou un package dont l'entrée réexporte des milliers de
-  modules (une bibliothèque d'icônes, `lodash` au lieu de `lodash-es`), où le bundler ne peut pas
-  prouver l'absence d'effets de bord et garde tout, neutralisant le tree-shaking ; une bibliothèque
-  lourde (un graphique ou un éditeur) tirée dans le chunk initial parce qu'elle est importée
-  statiquement ; ou une frontière Server/Client placée trop haut. Vérifier `sideEffects` dans le
-  package.json et la manière dont l'import est écrit.
+- **Diagnostic :** les boundaries n'attrapent que les erreurs levées pendant le rendu et le cycle de vie ([Q60](#react-error-boundaries-catch-explicitly)). Les gestionnaires s'exécutent en dehors.
+- **Exemple :**
+
+  ```jsx
+  <ErrorBoundary>
+    <button onClick={() => { throw new Error('boom'); }}>Pay</button>
+  </ErrorBoundary>
+  ```
+
+- **Résolution :** `try`/`catch` dans le gestionnaire et message à l'écran. Pour l'envoyer volontairement à la boundary, stocker l'erreur dans le state et la lever au rendu, ou utiliser `showBoundary` de `react-error-boundary`.
+- **Prévention :** écrire la règle dans les conventions d'équipe et ajouter un suivi d'erreurs global.
+
+</details>
+
+### S17. La saisie dans un champ est lente {#typing-text-input-feels-laggy}
+- **Symptômes :** les lettres apparaissent avec un retard visible, surtout sur une grande page.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** profiler une frappe. Le state est haut dans l'arbre : une partie lourde re-rend avant que la lettre s'affiche.
+- **Exemple :**
+
+  ```jsx
+  function Page() {
+    const [text, setText] = useState('');
+    return (<>
+      <input value={text} onChange={e => setText(e.target.value)} />
+      <ExpensiveChart data={text} />
+    </>);
+  }
+  ```
+
+- **Résolution :** descendre le state près de l'input ; si la partie lourde a besoin de la valeur, passer `useDeferredValue(text)` à un composant mémoïsé.
+- **Prévention :** garder le state des formulaires le plus local possible, et profiler avant d'ajouter un debounce.
+
+</details>
+
+### S18. Un tableau devient saccadé avec quelques milliers de lignes {#large-table-becomes-visibly-janky}
+- **Symptômes :** fluide avec 100 lignes, images perdues et filtrage lent avec 5 000.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** le Profiler montre toutes les lignes qui re-rendent, et toutes existent dans le DOM alors qu'une vingtaine est visible.
+- **Exemple :**
+
+  ```text
+  keystroke in filter → 4,000 <Row> renders, ~20 visible
+  ```
+
+- **Résolution :** virtualiser la liste ([Q68](#large-data-table-becomes-noticeably)), mémoïser le filtrage, ou paginer côté serveur.
+- **Prévention :** convenir d'un nombre de lignes au-delà duquel on virtualise ou pagine.
+
+</details>
+
+### S19. Un refactoring sans changement visible casse beaucoup de tests {#refactor-doesn-change-any-user}
+- **Symptômes :** renommer un state ou passer à `useReducer` casse des dizaines de tests, alors que l'écran se comporte pareil.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** les tests vérifient l'**implémentation** (state interne, arbre de composants) au lieu du comportement ([Q76](#test-react-component-per-react)).
+- **Exemple :**
+
+  ```jsx
+  expect(wrapper.instance().state.isOpen).toBe(true);   // casse au refactoring
+  expect(screen.getByRole('dialog')).toBeVisible();     // résiste
+  ```
+
+- **Résolution :** les réécrire pour agir comme un utilisateur : trouver par rôle ou label, cliquer, taper, vérifier ce qui est visible.
+- **Prévention :** préférer `getByRole` et `getByLabelText` à `getByTestId`.
+
+</details>
+
+### S20. Le premier chargement est lent et il y a un seul énorme fichier JavaScript {#initial-page-load-time-slow}
+- **Symptômes :** la page d'accueil met des secondes ; l'analyseur de bundle montre un gros fichier contenant l'administration et l'éditeur.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** aucun code splitting : chaque visiteur télécharge toutes les fonctionnalités.
+- **Exemple :**
+
+  ```bash
+  npx source-map-explorer dist/assets/index-*.js   # build avec source maps
+  ```
+
+- **Résolution :** découper par route avec `React.lazy` + `Suspense` ([Q61](#suspense-enable-code-splitting)) ; charger éditeurs et graphiques lourds quand l'utilisateur les ouvre.
+- **Prévention :** surveiller la taille du bundle en CI.
+
+</details>
+
+### S21. Le bundle initial a triplé après une modification « anodine » {#initial-javascript-bundle-doubled-after}
+- **Symptômes :** le fichier principal passe de 300 Ko à 900 Ko ; la modification n'importait qu'une icône et une fonction.
+
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
+
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
+
+- **Diagnostic :** ouvrir un analyseur de bundle. Coupables typiques : un fichier **barrel**, une librairie CommonJS non tree-shakable, ou un module lourd importé statiquement.
 - **Exemple :**
 
   ```ts
-  import { format } from "lodash";                    // toute la bibliothèque (CommonJS, non tree-shakable)
-  import { Icon } from "@/components";                // barrel : tire chaque composant et leurs dépendances
-  import { HugeChart } from "./HugeChart";            // import statique : dans le bundle initial
+  import { format } from 'lodash';          // toute la librairie
+  import { Icon } from '@/components';      // barrel : peut tout entraîner
+  import { HugeChart } from './HugeChart';  // dans le premier chargement
   ```
 
-- **Résolution :** Importer au chemin granulaire (`import format from "lodash/format"`, `lodash-es`, ou
-  les points d'entrée par icône de la bibliothèque), importer depuis le fichier du composant plutôt que
-  depuis le barrel, définir `"sideEffects": false` là où c'est valide, et charger paresseusement les
-  modules lourds, sous la ligne de flottaison ou au niveau des routes avec `React.lazy` + `Suspense`
-  (Q21). Relancer l'analyzer et confirmer que le chunk initial revient à la baseline.
-- **Prévention :** Un **budget de taille de bundle en CI** (`size-limit` ou bundlesize) qui fait
-  échouer la PR, une règle ESLint restreignant les imports de barrels/grosses bibliothèques, et une
-  revue périodique de l'analyzer ; préférer des bibliothèques plus petites ou des API natives (`Intl`,
-  `Date`) aux dépendances lourdes pour de petits besoins.
+- **Résolution :** `lodash-es` ou chemins `lodash/…`, importer depuis le fichier du composant, charger à la demande les parties lourdes, déclarer correctement `sideEffects` dans vos paquets.
+- **Prévention :** un budget de taille qui fait échouer la pull request (`size-limit`).
 
 </details>
 
-### S21. Une application single-page longue durée ralentit et sa mémoire croît régulièrement jusqu'au plantage de l'onglet {#long-lived-single-page-app}
-- **Symptômes :** Un dashboard laissé ouvert sur un écran mural pendant une journée devient lent et
-  finit par planter ("Aw, Snap"). Le Gestionnaire de tâches de Chrome montre la mémoire croissant à
-  chaque rafraîchissement de données ou changement de route ; redimensionner ou naviguer fait se
-  déclencher les handlers plusieurs fois.
+### S22. « Text content does not match server-rendered HTML » {#console-shows-text-content-match}
+- **Symptômes :** sur une page rendue côté serveur, la console signale une erreur d'hydratation ; les utilisateurs voient brièvement une mauvaise heure ou un en-tête déconnecté.
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Prendre des **heap snapshots** (DevTools → Memory) avant et après avoir répété une
-  action comme naviguer ailleurs puis revenir, et comparer : des nombres croissants de nœuds DOM
-  détachés, d'event listeners, de closures ou de tableaux indiquent ce qui est retenu. Les causes
-  habituelles sont des effets qui enregistrent un listener, un interval ou une souscription
-  (`window.addEventListener("resize", ...)`, un WebSocket, un `subscribe` de store) sans fonction de
-  cleanup (Q11), de sorte que chaque mount en ajoute un autre qui capture aussi les props/state du
-  composant dans sa closure ; des caches ou tableaux non bornés qui ne font que s'accroître (un journal
-  de messages jamais élagué) ; et des singletons au niveau module retenant des références de composants.
+- **Diagnostic :** le premier rendu client doit produire le même HTML que le serveur. Suspects : `new Date()`, `Math.random()`, `window`/`localStorage`, formatage selon la langue ou le fuseau, imbrication invalide (`<div>` dans `<p>`).
 - **Exemple :**
 
   ```tsx
-  useEffect(() => {
-    const onTick = (m: Message) => setMessages(prev => [...prev, m]);   // croît indéfiniment
-    socket.on("message", onTick);                                       // jamais retiré
-  }, []);                                                               // chaque remount ajoute un autre listener
+  function Greeting() {
+    const hour = new Date().getHours();             // serveur et utilisateur diffèrent
+    const theme = localStorage.getItem('theme');    // n'existe pas sur le serveur
+    return <p className={theme ?? 'light'}>{hour < 12 ? 'Good morning' : 'Good afternoon'}</p>;
+  }
   ```
 
-- **Résolution :** Retourner un cleanup qui retire le listener (`return () => socket.off("message", onTick)`),
-  plafonner les collections (garder les N derniers messages, ou virtualiser et paginer), fermer les
-  sockets et annuler les fetches dans le cleanup, et supprimer les références des caches au niveau
-  module au démontage. Vérifier en répétant la comparaison de heap snapshots sur 50 navigations : la
-  taille retenue reste plate et le nombre de listeners ne grimpe plus.
-- **Prévention :** Le Strict Mode en développement double-invoque les effets, ce qui expose tôt les
-  cleanups manquants — le garder activé. Préférer les bibliothèques qui gèrent le cycle de vie des
-  souscriptions (React Query, `useSyncExternalStore`), ajouter un soak test pour les écrans de longue
-  durée, et relire tout `addEventListener`/`setInterval`/`subscribe` dans un effet pour vérifier son
-  pendant.
+- **Résolution :** rendre d'abord une valeur sûre côté serveur puis la mettre à jour dans un effet ; `useId` pour les identifiants ; transmettre heure et langue depuis le serveur ; charger sans SSR les widgets purement client. `suppressHydrationWarning` seulement pour une différence isolée inévitable.
+- **Prévention :** lancer les tests de bout en bout sur le build de production et échouer sur les erreurs d'hydratation.
 
 </details>
 
-### S22. Après modification d'un enregistrement, la page de liste affiche encore les anciennes données jusqu'à ce que l'utilisateur recharge {#after-editing-record-list-page}
-- **Symptômes :** Un utilisateur renomme un client dans un formulaire et revient à la liste des
-  clients, qui affiche toujours l'ancien nom. Un rafraîchissement règle le problème. Parfois la page de
-  détail est à jour mais la liste, un widget de dashboard et un dropdown ailleurs ne le sont pas.
+### S23. La suite end-to-end échoue 10 % du temps, et l'équipe ignore désormais ses échecs {#end-end-suite-fails-10}
+- **Symptômes :** Les runs end-to-end nocturnes sont rouges presque tous les matins ; les relances passent en général ;
+  une vraie régression a été livrée la semaine dernière parce que son échec a été écarté comme « encore instable ».
 
 > 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
 <details markdown="1">
 <summary>Afficher diagnostic, résolution & prévention</summary>
 
-- **Diagnostic :** Avec un cache de server state (React Query/SWR), le cache conserve chaque requête
-  sous sa key et ne sait pas qu'une mutation a modifié les données sous-jacentes (Q20). Ni
-  `invalidateQueries` ni `setQueryData` n'a été appelé pour *toutes* les keys qui affichent
-  l'enregistrement, ou l'invalidation a utilisé une key qui ne correspondait pas au préfixe de la liste
-  en cache (`["customers"]` vs `["customer-list", { page }]`). Inspecter le cache dans les React Query
-  DevTools : la requête de liste est `fresh` pendant la fenêtre `staleTime` et ne se re-fetch jamais au
-  remount.
+- **Diagnostic :** Classer les 30 derniers échecs à partir des traces : timing (attentes fixes, animations), données
+  de test partagées (deux tests utilisant le même compte), instabilité d'environnement (une dépendance en panne) et
+  sélecteurs cassés par des changements d'UI. En général, deux ou trois causes expliquent la plupart des échecs.
 - **Exemple :**
 
-  ```tsx
-  const update = useMutation({ mutationFn: api.updateCustomer });          // aucune gestion du cache
-  // liste :   useQuery({ queryKey: ["customer-list", { page }], staleTime: 5 * 60_000, ... })
-  // détail :  useQuery({ queryKey: ["customer", id], ... })
+  ```text
+  12 échecs : utilisateur partagé "e2e@test.com" modifié par un test parallèle
+   8 échecs : waitForTimeout(2000) trop court en CI
+   5 échecs : timeout de la sandbox de paiement
+   5 échecs : vrais bugs
   ```
 
-- **Résolution :** Dans `onSuccess`, invalider par préfixe hiérarchique — `qc.invalidateQueries({ queryKey: ["customers"] })`
-  — après avoir restructuré les keys en `["customers", "list", {...}]` et `["customers", "detail", id]` ;
-  pour un retour instantané, écrire l'entité retournée avec `setQueryData` et invalider les listes.
-  Vérifier avec un test : muter, revenir en arrière et vérifier que le nouveau nom s'affiche sans
-  rechargement.
-- **Prévention :** Centraliser des factories de keys (`customerKeys.all`, `.list()`, `.detail(id)`) à
-  côté des fonctions d'API, pour que keys et invalidations ne puissent pas dériver ; garder `staleTime`
-  délibéré plutôt que grand "pour économiser des requêtes" ; et faire de "quelles requêtes affichent
-  cette entité ?" un point de checklist pour chaque mutation.
+- **Résolution :** Donner à chaque test ses propres données créées via l'API, remplacer les attentes fixes par des
+  assertions web-first, stubber la sandbox de paiement, et descendre les parcours non critiques en tests de composants.
+- **Prévention :** Publier un tableau de bord d'instabilité par test, mettre en quarantaine avec responsable et
+  échéance, plafonner la taille de la suite, et faire qu'un run end-to-end rouge bloque la release tant que personne
+  ne l'a trié.
 
 </details>
 
-## 🗣️ Questions fréquentes
+### S24. Un bug visuel part en prod alors que des tests snapshot couvrent le composant, parce que le snapshot a simplement été mis à jour {#snapshot-tests-rubber-stamped}
+- **Symptômes :** Le bouton de paiement disparaît sur mobile ; la PR contenait un diff `__snapshots__` de 900 lignes approuvé avec « snapshots mis à jour ».
 
-Questions qui reviennent souvent en entretien sur ce thème (un jeu typique, non lié à un entretien précis). Chacune a une courte réponse type : développez-la avec les sections ci-dessus et dites-la à voix haute.
+> 🧠 **À essayer d'abord :** Avant d'ouvrir la réponse, écrivez vos trois premières hypothèses et la commande ou la métrique que vous vérifieriez pour chacune.
 
-#### R1. `useEffect` vs `useLayoutEffect`. {#useeffect-uselayouteffect}
-**Réponse :** `useEffect` s'exécute après le rendu à l'écran, donc ne bloque pas l'affichage : pour le fetch de données et les abonnements. `useLayoutEffect` s'exécute de façon synchrone après les mises à jour du DOM mais avant l'affichage : seulement pour mesurer ou ajuster la mise en page et éviter un scintillement. Il bloque l'affichage : gardez-le court.
+<details markdown="1">
+<summary>Afficher diagnostic, résolution & prévention</summary>
 
-#### R2. Composants contrôlés vs non contrôlés. {#controlled-uncontrolled-components}
-**Réponse :** Contrôlé : l'état React est la source de vérité (`value` + `onChange`), ce qui facilite validation et UI conditionnelle mais re-rend à chaque frappe. Non contrôlé : le DOM détient la valeur, lue via un `ref` ou `FormData` à la soumission ; plus simple et moins coûteux pour les gros formulaires. React Hook Form utilise l'approche non contrôlée pour la performance.
+- **Diagnostic :** Les gros snapshots échouent à chaque changement, donc l'équipe lance `-u` par réflexe. Ils vérifient « rien n'a changé », pas « le comportement est correct », et personne ne lit un diff DOM de 900 lignes.
+- **Résolution :** Remplacez les gros snapshots de composants par des assertions de comportement (Testing Library : `getByRole('button', { name: /payer/i })` est visible et actif), gardez de petits snapshots inline uniquement pour des sorties sérialisées stables, et ajoutez des captures de régression visuelle (Playwright) sur les pages clés, relues comme des images.
+- **Prévention :** Règle de revue : toute mise à jour de snapshot est justifiée dans la PR ; règle de lint qui limite la taille des snapshots ; CI qui échoue si les snapshots changent sans le label `snapshot-update`.
 
-#### R3. `type` vs `interface` en TypeScript. {#type-interface-typescript}
-**Réponse :** Les deux décrivent des formes d'objets. `interface` peut être étendue et fusionnée (declaration merging) et donne des erreurs plus claires ; `type` gère aussi unions, intersections, tuples et types mappés. Règle courante : `interface` pour les contrats d'objets publics, `type` pour unions et compositions ; restez cohérent dans une base de code.
+</details>
 
-### Fondamentaux JavaScript
+## 🎤 Quiz oral {#oral-quiz}
 
-#### R4. Expliquer l'event loop JavaScript et l'exécution des tâches asynchrones. {#js-event-loop-async-tasks}
-**Réponse :** JavaScript s'exécute sur **un seul thread** avec une **pile d'appels**. Le travail asynchrone (timers, réseau, événements DOM) est pris en charge par l'hôte (navigateur/Node), qui met un callback en file à la fin. L'**event loop** vérifie en boucle : si la pile est vide, exécuter **toutes les microtâches** d'abord (Promise `.then`/`catch`, continuations de `await`, `queueMicrotask`), puis prendre **une macrotâche** (`setTimeout`, `setInterval`, E/S, événements UI) dans la file, puis (navigateur) faire le rendu, et recommencer. Ainsi `Promise.resolve().then(a); setTimeout(b, 0)` exécute toujours `a` avant `b`. Conséquences : une longue tâche synchrone bloque rendu et callbacks (découper le travail, `requestIdleCallback`, Web Workers) ; `setTimeout(fn, 0)` n'est pas immédiat ; une chaîne de promesses qui replanifie des microtâches peut affamer le rendu.
+Dix questions réparties sur les niveaux. Répondez à chacune **à voix haute en 2–3 minutes** sans regarder : contexte → options → décision → compromis. Ouvrez ensuite la réponse et notez-vous : **0** vide · **1** définition seule · **2** plus un exemple · **3** plus compromis et piège. Sous 24/30, refaites les points faibles après deux semaines.
 
-#### R5. Debounce vs throttle : quelle différence et quand utiliser chacun ? {#debounce-vs-throttle}
-**Réponse :** Le **debounce** attend que les événements *cessent* pendant N ms puis déclenche une seule fois (le minuteur est réinitialisé à chaque événement) : recherche à la frappe, validation d'un champ après une pause, sauvegarde de brouillon, fin de redimensionnement. Le **throttle** déclenche au plus une fois par N ms *pendant* que les événements continuent : handlers de scroll/mousemove, glisser-déposer, limitation des clics, échantillonnage analytique. Debounce quand seule la valeur finale compte, throttle quand il faut des mises à jour régulières pendant un flux continu. Les deux réduisent le travail ; en React garder la fonction debounced stable (`useMemo`/`useRef`) ou debouncer la *valeur* avec un hook, et annuler au démontage.
+1. [Q7. 🟢 Que sont la portée et les closures ?](#scope-closures)
+2. [R4. 🟡 Expliquez l'event loop JavaScript et l'exécution des tâches asynchrones.](#js-event-loop-async-tasks)
+3. [Q28. 🟢 Pourquoi React re-rend-il, et comment les keys affectent-elles la réconciliation d'une liste ?](#react-re-render-keys-affect)
+4. [Q40. 🟡 Qu'est-ce qu'une stale closure dans `useEffect`, et quel est le lien avec le tableau de dépendances ?](#stale-closure-useeffect-dependency-array)
+5. [Q47. 🟡 Quel est le piège de performance de React Context, et quand devient-il un vrai problème ?](#performance-pitfall-react-context-become)
+6. [Q55. 🟡 Comment fonctionnent les query keys de React Query, et pourquoi sont-elles une source classique de données périmées ou fausses ?](#query-keys-react-query-tanstack)
+7. [Q68. 🔴 Un grand tableau de données devient saccadé au scroll ou au filtrage. Comment diagnostiquer et corriger ?](#large-data-table-becomes-noticeably)
+8. [Q83. 🟡 Où stocker les tokens d'authentification dans le navigateur ?](#token-storage-auth-frontend)
+9. [S5. Un composant re-rend sans fin et fige l'onglet](#component-enters-infinite-re-render)
+10. [S14. Après modification d'une fiche, la liste montre encore l'ancienne donnée](#after-editing-record-list-page)
 
-#### R6. Égalité souple (`==`) vs stricte (`===`) : quelle différence, et y a-t-il un impact sur les performances ? {#loose-vs-strict-equality}
-**Réponse :** `===` compare la valeur **et le type** sans conversion. `==` applique d'abord une **coercition de type** (`0 == '0'`, `null == undefined`, `[] == false` sont vrais), aux règles surprenantes et source de bugs. Préférer toujours `===` (le seul idiome courant de `==` est `x == null` pour tester `null` et `undefined`). Performance : les moteurs modernes optimisent les deux ; `===` peut être marginalement plus rapide quand les types coïncident car aucune conversion n'a lieu, mais l'écart est négligeable et n'est jamais une raison de choisir : correction et lisibilité décident. Utiliser `Object.is` pour la sémantique de `NaN`/`-0` (React l'emploie pour comparer l'état).
+## 📌 Cheat-sheet {#cheat-sheet}
 
-#### R7. Comment déboguer du code asynchrone complexe, et comment écrire un event emitter personnalisé ? {#debug-async-code-custom-event-emitter}
-**Réponse :** **Débogage** : préférer `async/await` avec `try/catch` pour des piles lisibles ; activer les piles asynchrones dans les DevTools ; poser des points d'arrêt (dont « pause on exceptions ») ; nommer les promesses/journaliser avec des ids de corrélation ; surveiller les rejets non gérés (`unhandledrejection`), les `await` manquants, `forEach` avec callbacks async (utiliser `for…of`/`Promise.all`), les courses (annuler les requêtes périmées avec `AbortController`), et inspecter les panneaux Network et Performance. **Event emitter** :
+### Web, JavaScript, TypeScript
 
-```js
-class Emitter {
-  #h = new Map();
-  on(e, fn)  { (this.#h.get(e) ?? this.#h.set(e, new Set()).get(e)).add(fn); return () => this.off(e, fn); }
-  off(e, fn) { this.#h.get(e)?.delete(fn); }
-  once(e, fn){ const w = (...a) => { this.off(e, w); fn(...a); }; return this.on(e, w); }
-  emit(e, ...a) { [...(this.#h.get(e) ?? [])].forEach(fn => fn(...a)); }
-}
-```
+> **Commencez ici :** le navigateur n'a qu'un thread, copiez au lieu de muter, et les types n'existent pas à l'exécution.
 
-`on` renvoie une fonction de désabonnement ; `emit` itère sur une copie pour que les handlers puissent se désabonner sans risque.
+- **Chargement d'une page** : DNS → HTTP → HTML → DOM + CSSOM → layout → paint → JavaScript.
+- **CORS** : le serveur autorise l'origine ; rien à corriger dans React. Ce n'est pas de l'authentification.
+- **`const`** protège le nom, pas le contenu ; le spread est superficiel.
+- **Closure** : une fonction se souvient des variables qui l'entourent.
+- **Event loop** : code synchrone, puis toutes les microtâches, puis une macrotâche.
+- **`fetch`** : vérifier `res.ok` ; annuler avec `AbortSignal` ; requêtes indépendantes avec `Promise.all`.
+- **`unknown` plutôt que `any`** ; unions + narrowing ; valider les données extérieures avec un schéma.
 
-#### R8. Que se passe-t-il quand on clone en profondeur avec `JSON.parse(JSON.stringify(obj))` ? {#deep-clone-json-parse-stringify-pitfalls}
-**Réponse :** Cela fonctionne pour des données simples de type JSON mais **perd ou casse** silencieusement les autres valeurs : `undefined`, fonctions et `Symbol` sont supprimés ; `Date` devient une chaîne ; `Map`/`Set` deviennent `{}` ; `NaN`/`Infinity` deviennent `null` ; `-0` devient `0` ; les instances de classes perdent prototype/méthodes ; les **références circulaires lèvent** une `TypeError` ; `BigInt` lève une erreur ; et c'est lent sur de gros objets. Utiliser **`structuredClone(obj)`** (natif : gère `Date`, `Map`, `Set`, tableaux typés, références circulaires ; ne clone toujours pas les fonctions ni les prototypes de classes) ou une bibliothèque (`lodash.cloneDeep`) si besoin. Souvent la meilleure réponse est d'éviter les clones profonds et de faire des **mises à jour immuables** (spread, `Immer`) en ne copiant que le chemin modifié.
+### Bases de React
 
-#### R9. Comment optimiser de grosses opérations `map`/`filter`/`reduce` ? {#optimise-large-map-filter-reduce}
-**Réponse :** D'abord **mesurer** (profileur, `performance.now`) — des tableaux de moins de quelques dizaines de milliers d'éléments nécessitent rarement un réglage. Ensuite : **fusionner les passes** (un seul `reduce` ou une boucle `for…of` au lieu de `filter().map().filter()` qui crée des tableaux intermédiaires) ; **court-circuiter** avec `some`/`find`/`every` ; utiliser une `Map`/`Set` pour les recherches plutôt que des boucles imbriquées ou `includes` (O(n²) → O(n)) ; éviter d'allouer des objets dans les boucles chaudes ; tableaux typés pour les données numériques ; **mémoïser** les résultats (`useMemo`) et ne pas recalculer à chaque rendu ; **découper** le travail lourd (céder la main avec `setTimeout`/`scheduler.yield`) ou le déplacer vers un **Web Worker** pour garder l'UI réactive ; paginer/virtualiser l'affichage et traiter côté serveur pour les très gros jeux de données.
+> **Commencez ici :** les props descendent, les événements remontent, le state pilote l'écran.
 
-### Internes & patterns React
+- **JSX** = appels de fonctions qui renvoient des objets. **`key`** = identifiant stable, jamais l'index d'une liste changeante.
+- **Jamais** de composant déclaré dans un composant.
+- Le **state** est un instantané par rendu ; `setX(prev => …)` ; ne jamais muter.
+- **Hooks** : niveau supérieur seulement, même ordre à chaque rendu.
+- **`useState`** redessine, **`useRef`** non.
+- **Formulaires** : contrôlé pour réagir à la saisie ; React Hook Form + Zod pour les grands ; revalider côté serveur.
 
-#### R10. Quelle différence entre nœud, élément et composant React, et à quoi servent Fragments, Portals et `forwardRef` ? {#react-node-element-component-fragments-portals-forwardref}
-**Réponse :** Un **composant** est une fonction (ou classe) qui renvoie de l'UI. Un **élément** est l'objet simple qui décrit quoi afficher (`{type, props}`, ce que produit JSX : `<Button/>` est un élément de type `Button`). Un **nœud** est tout ce que React peut afficher : élément, chaîne, nombre, `null`/booléen (n'affiche rien) ou tableau de nœuds. Les **Fragments** (`<>…</>`) regroupent des frères sans nœud DOM supplémentaire (HTML valide, ex. tableaux/flex ; `<Fragment key>` dans les listes). Les **Portals** (`createPortal(child, domNode)`) rendent les enfants dans un autre nœud DOM (modales, infobulles échappant à `overflow`/z-index) tout en gardant le comportement de l'arbre React (contexte et événements remontent par l'arbre React). **`forwardRef`** permet à un composant de transmettre un `ref` à un nœud DOM interne pour que le parent puisse le focuser/mesurer (React 19 autorise `ref` comme prop normale). `useId` génère des ids uniques stables pour l'accessibilité, cohérents entre serveur et client.
+### Effets et partage
 
-#### R11. Que sont les composants d'ordre supérieur, le pattern Flux avec flux de données unidirectionnel, et composants de présentation vs conteneurs ? {#react-hoc-flux-presentational-container}
-**Réponse :** Un **HOC** est une fonction qui prend un composant et renvoie une version enrichie (`withAuth(Page)`), réutilisant une logique transverse ; aujourd'hui les **hooks personnalisés** remplacent la plupart des HOC (moins d'imbrication, props plus claires, meilleur typage). **Flux** est une architecture où les données circulent dans un seul sens : **action → dispatcher/reducer → store → vue**, et les vues émettent de nouvelles actions au lieu de muter l'état ; Redux, `useReducer` et Zustand la suivent, d'où des changements d'état prévisibles et débogables (time-travel, journalisation). La règle de React est la même : les props descendent, les événements remontent. Les composants **de présentation** affichent l'UI depuis les props sans logique de données (faciles à tester/réutiliser dans Storybook) ; les composants **conteneurs** récupèrent les données/possèdent l'état et les transmettent. Cette séparation est un guide, aujourd'hui souvent obtenue avec des hooks (un hook personnalisé = la logique du conteneur) plutôt que des composants enveloppes.
+> **Commencez ici :** action utilisateur → gestionnaire ; système extérieur → effet avec nettoyage ; dérivable → calculer.
 
-#### R12. Comment réinitialiser l'état d'un composant, pourquoi ne jamais muter l'état, et que se passe-t-il dans React lors d'une mise à jour d'état ? {#react-reset-state-avoid-mutating-state-what-happens-on-update}
-**Réponse :** **Réinitialisation** : donner au composant une **`key`** différente (`<Form key={userId}/>`) : React démonte l'ancienne instance et en monte une neuve avec l'état initial ; ou réinitialiser explicitement via un setter/une action `useReducer`. **Ne jamais muter l'état** (`arr.push(x); setArr(arr)`) : React compare par `Object.is`, donc la même référence signifie « aucun changement » et la mise à jour est ignorée ou les enfants mémoïsés ne se rendent pas ; cela casse aussi le rendu concurrent, le time-travel et les dépendances des effets. Toujours créer de nouvelles valeurs (`[...arr, x]`, `{...obj, a: 1}`, Immer). **Lors d'une mise à jour** : `setState` planifie un rendu (regroupé avec les autres mises à jour du même événement) ; React **réexécute la fonction du composant** pour produire un nouvel arbre d'éléments, le **compare** au précédent (réconciliation, via type et `key`), calcule les changements minimaux, puis les **valide (commit)** dans le DOM en une fois, exécute les layout effects, laisse le navigateur peindre, puis lance les `useEffect` passifs.
+- **Dépendances** = tout ce que l'effet lit. **Nettoyage** = défaire.
+- **Stale closure** : ajouter la dépendance ou utiliser une mise à jour fonctionnelle.
+- **Ne pas** synchroniser des props dans le state ; `key` pour réinitialiser.
+- Les **hooks personnalisés** partagent la logique, pas le state. **Context** re-rend tous les lecteurs. **Reducer** pour les transitions liées.
 
-### Exercices de conception frontend
+### Styles et routage
 
-#### R13. Concevoir un composant de formulaire réutilisable avec validation, une liste déroulante multi-sélection avec recherche et un hook `useDebounce`. {#design-reusable-form-dropdown-debounce-hook}
-**Réponse :** **Formulaire** : ne pas coder les champs en dur ; accepter un schéma (Zod/Yup) et une config de champs, utiliser **React Hook Form** (inputs non contrôlés → peu de rendus) avec `zodResolver`, afficher les erreurs près des champs avec `aria-invalid`/`aria-describedby`, valider au blur/à la soumission, désactiver l'envoi pendant l'attente, et exposer `onSubmit(values)`. **Multi-sélection avec recherche** : un composant contrôlé avec `value: string[]`, `options`, `onChange` ; état interne pour requête/ouverture/surbrillance ; filtrer les options (avec debounce, ou asynchrone via une prop `loadOptions`) ; support clavier (flèches, Entrée, Échap, Retour arrière pour retirer une puce) avec le **pattern ARIA combobox/listbox** ; virtualiser les longues listes ; fermer au clic extérieur. **Hook debounce** :
+> **Commencez ici :** flexbox pour une direction, grid pour deux, l'état partageable dans l'URL.
 
-```tsx
-function useDebounce<T>(value: T, ms = 300) {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
-```
+- `box-sizing: border-box` ; mobile d'abord ; CSS Modules ou Tailwind.
+- Une route protégée cache un écran ; c'est l'API qui protège les données.
 
-Le nettoyage annule le minuteur en attente lors d'un changement/démontage, ce qui le rend correct. Garder chaque pièce contrôlée, typée avec des génériques et accessible par défaut.
+### Données et état
 
-#### R14. Architecturer un tableau de bord de plus de 100 pages, une bibliothèque de composants partagée par plusieurs équipes et un frontend servant plus d'un million d'utilisateurs par jour. {#architect-dashboard-component-library-1m-users}
-**Réponse :** **Tableau de bord de 100+ pages** : **code splitting** par route (`lazy` + `Suspense`), structure par fonctionnalités avec frontières de modules imposées, **design system** partagé et client d'API typé, état serveur dans **React Query** (cache, dédoublonnage, invalidation) et état client global minimal, un shell layout/permissions, error boundaries par widget, tableaux virtualisés. **Bibliothèque de composants pour plusieurs équipes** : un paquet versionné séparé (monorepo + Changesets) avec des **design tokens**, des primitives accessibles (Radix/Headless UI), des types TypeScript stricts, Storybook comme documentation et tests visuels, versionnement sémantique et politique de dépréciation, ESM tree-shakeable, règles de contribution/propriété. **1M+ utilisateurs/jour** : assets statiques sur **CDN** avec noms hachés immuables, **SSR/SSG/ISR** pour le premier affichage et le SEO, budgets de performance et suivi des Core Web Vitals (RUM), optimisation images/polices, cache agressif avec stale-while-revalidate, un BFF pour agréger les API, dégradation gracieuse et remontée d'erreurs (Sentry), feature flags avec déploiement progressif, et **micro-frontends seulement** si l'autonomie des équipes l'exige.
+> **Commencez ici :** les données serveur vont dans React Query, pas dans votre propre `useState`.
 
-## 🎤 Quiz oral
+- La **query key** liste chaque entrée ; invalider après les écritures.
+- **`staleTime`** fraîcheur, **`gcTime`** durée de vie des données inutilisées.
+- **Optimiste** : annuler, sauvegarder, écrire, revenir en arrière, invalider.
+- **Stores** : sélectionner la plus petite tranche.
 
-Dix questions réparties sur les niveaux. Répondez à chacune **à voix haute en 2–3 minutes**, sans regarder, en structurant : contexte → options → décision → compromis. Ouvrez ensuite la question et notez-vous : **0** vide · **1** définition seule · **2** plus un exemple · **3** plus compromis et piège. Sous 24/30, refaites les points faibles après deux semaines. Les questions et scénarios sont dans les sections ci-dessus.
+### Erreurs, React 19 et performance
 
-1. Q1. Qu'est-ce que JSX, et vers quoi compile-t-il réellement ?
-2. Q4. `useState` vs `useRef` — quand utiliser l'un ou l'autre ?
-3. Q8. TypeScript `interface` vs `type` — quelle est la différence pratique, et quand choisir l'un plutôt que l'autre ?
-4. Q9. Quelles sont les Rules of Hooks, et pourquoi un hook ne peut-il pas être appelé conditionnellement ?
-5. Q19. Quel est le piège de performance du Context React, et quand devient-il un vrai problème ?
-6. Q30. Que faut-il réellement tester dans un composant React, selon la philosophie de React Testing Library ?
-7. Q31. Une grande table de données devient nettement saccadée au scroll ou au filtrage. Détaillez le diagnostic et la correction.
-8. Q37. Quand les micro-frontends sont-ils une bonne idée, et quelles sont les alternatives ?
-9. S1. Un composant entre dans une boucle de re-render infinie, figeant l'onglet
-10. S22. Après modification d'un enregistrement, la page de liste affiche encore les anciennes données jusqu'à ce que l'utilisateur recharge
+> **Commencez ici :** mesurer d'abord ; corriger la vraie cause.
 
-## 📌 Cheat-sheet
+- **Error boundaries** : erreurs de rendu seulement, ni gestionnaires ni asynchrone.
+- **Lazy + Suspense** : premier chargement plus léger.
+- **React 19** : Actions, `useActionState`, `useOptimistic`, `use` (promesse stable).
+- **`memo`** échoue avec de nouveaux objets ou fonctions ; le React Compiler automatise l'essentiel.
+- **Grandes listes** : virtualiser. **Web Vitals** : LCP < 2,5 s, INP < 200 ms, CLS < 0,1.
 
-### React de base
+### Qualité, sécurité, livraison
 
-> **Pour commencer :** les props descendent et les événements remontent, le state pilote l'UI, on dérive au lieu de synchroniser, et on appelle les hooks inconditionnellement.
+> **Commencez ici :** tester le comportement, utiliser de vrais éléments HTML, ne rien croire du navigateur.
 
-- **Props vs state** — les props sont des entrées en lecture seule venant du parent ; le state est possédé par le composant et mis à jour via son setter. *Les données descendent, les événements remontent via des props callback.*
-- **Hooks** — des fonctions comme `useState`/`useEffect` qui donnent state et effets aux composants fonction. *Même bénéfice de logique avec état regroupée que les classes ne pouvaient pas offrir sans wrapper hell. Ils doivent être appelés inconditionnellement, dans le même ordre à chaque rendu (pas de hook dans un `if`).*
-- **`useState` vs `useRef`** — le state déclenche un re-render et pilote l'UI. Une ref persiste une valeur mutable sans en déclencher. *À utiliser pour les nœuds DOM, timers, valeurs hors UI.*
-- **Handler vs effet** — action utilisateur → gestionnaire d'événement. Synchro avec un système externe → effet (avec cleanup). Dérivable des props/state → calculer pendant le rendu. *Les chaînes de callbacks d'effets ajoutent des rendus et masquent les causes.*
-- **Ne pas synchroniser props → state via `useEffect`** — dériver la valeur pendant le rendu. *Pour une copie locale intentionnelle, remonter via `key`.*
-- **`key`** — un ID stable par élément, ex. `<li key={user.id}>`. *Jamais l'index du tableau pour une liste réordonnable/mutable : mauvaise key = state/contenu attaché à la mauvaise ligne.*
-- **Ne jamais définir un composant dans un composant** — un nouveau type à chaque rendu = remount, focus perdu et state perdu.
-
-### Effets et closures
-
-> **Pour commencer :** un effet voit les valeurs du rendu qui l'a créé, et tout ce qu'il démarre doit être arrêté dans le cleanup.
-
-- **Stale closure** — les valeurs capturées par un effet sont figées à sa création. *Deps `[]` + lecture d'une valeur qui change = bug.*
-- **Mises à jour fonctionnelles** — `setCount(c => c + 1)` au lieu de `setCount(count + 1)`. *Évite les stale closures.*
-- **Cleanup d'effet** — la fonction retournée par un effet, exécutée avant la prochaine exécution/le démontage. *Obligatoire pour tout ce qui persiste au-delà d'une exécution : souscriptions, intervals, listeners, fetches en vol (`AbortController`).*
-- **Fuites mémoire dans les SPA** (single-page apps) — causées par des listeners/souscriptions non nettoyés et des tableaux en ajout seul. *Correctif : diff de heap snapshots, ajouter des cleanups, plafonner les collections.*
-- **Error boundaries** — capturent uniquement les erreurs de rendu/cycle de vie. *Pas les gestionnaires d'événements, pas le code async ; ceux-ci ont besoin de leur propre `try`/`catch`.*
-
-### Performance
-
-> **Pour commencer :** mesurez d'abord ; la plupart des apps ont peu besoin de mémoïsation. Corrigez « nouvel objet à chaque rendu » à la source et découpez ce qui est gros.
-
-- **`useMemo`/`useCallback`** — mémoïsent un calcul coûteux / une identité de fonction stable pour les enfants mémoïsés. *Profiler avant d'appliquer ; ne pas en faire un défaut partout.*
-- **`React.memo`** — évite le re-render si les props sont égales en shallow. *Inutile si le parent passe de nouveaux objets/fonctions inline à chaque rendu : mémoïser à la source, pas seulement chez le récepteur.*
-- **Context** — tous les consommateurs re-render à tout changement de valeur. *Pour un state fréquemment mis à jour et largement consommé, découper en contexts étroits et mémoïser l'objet valeur.*
-- **`Suspense` + `React.lazy`** — code splitting au niveau route/fonctionnalité. *Bundle initial plus petit.*
-- **`startTransition`** — marque une mise à jour de state comme basse priorité/interruptible. *Les mises à jour urgentes (retour de la saisie) restent réactives.*
-- **Taille de bundle** — les barrel files (`index.ts` qui ré-exporte tout) et packages non tree-shakables neutralisent le tree-shaking. *Analyser, importer granulairement, charger paresseusement les routes lourdes, imposer un budget de taille en CI.*
-- **Hydration mismatch** (HTML serveur ≠ premier rendu client) — le premier rendu client doit égaler le HTML serveur. *Pas de `Date.now`/`Math.random`/`window` dans le rendu ; utiliser des effets, `useId`, ou des props venant du serveur.* *(avancé)*
-- **RSC** (React Server Components) — bundles plus petits et data fetching colocalisé. *Prix : un modèle à deux environnements, un verrouillage sur un framework, et un seul `"use client"` égaré en haut qui tire tout.* *(avancé)*
-- **Micro-frontends** — résolvent le passage à l'échelle organisationnel, pas la performance. *Essayer d'abord un monorepo modulaire + feature flags ; partager React en singleton.* *(avancé)*
-
-### Données et gestion d'état
-
-> **Pour commencer :** les données serveur vont dans React Query/SWR, pas dans votre propre `useState` ; utilisez une query key qui liste chaque entrée.
-
-- **Server state ≠ client state** — utiliser React Query/SWR pour les données fetchées (cache, revalidation). *Pour le vrai client state : Context+`useReducer` ou Zustand/Redux, choisis selon l'échelle et la fréquence de mise à jour.*
-- **Query keys** — identité de cache + dépendances du fetch, ex. `["user", id]`. *Inclure chaque entrée, structurer hiérarchiquement, invalider par préfixe après les mutations.*
-- **`staleTime` vs `gcTime`** — staleTime = combien de temps la donnée est considérée fraîche ; gcTime = combien de temps une donnée inutilisée reste en cache.
-- **Mises à jour optimistes** — afficher le résultat avant la confirmation du serveur. *Annuler les requêtes en vol, snapshot, rollback en cas d'erreur, invalider au settle ; désactiver les doublons et rendre les mutations idempotentes.*
-- **React 19** — Actions (`<form action>`), `useActionState`, `useOptimistic`, `use(promise)`. *Le state optimiste est transitoire (attendre la mutation dans l'action) ; la promise passée à `use` doit être stable.* *(avancé)*
-
-### TypeScript
-
-> **Pour commencer :** préférez `unknown` à `any`, modélisez les états en unions, et validez les données externes à l'exécution.
-
-- **`interface` vs `type`** — interface pour les formes d'objets extensibles ; type pour les unions/intersections/mapped types.
-- **Discriminated union** — une union avec un champ tag commun, ex. `{status:"loading"} | {status:"ok", data:T}`. *Mieux qu'une « soupe de booléens » (`isLoading`, `isError`…) : les combinaisons d'états invalides deviennent non représentables, et pas seulement évitées par convention.*
-- **`unknown` vs `any`** — `any` désactive la vérification ; `unknown` force le narrowing/la validation avant usage. *Toujours préférer `unknown` aux frontières de confiance.*
-- **Données externes** — valider à la frontière (Zod ou équivalent). *Une assertion `as T` uniquement à la compilation n'impose rien à l'exécution.*
-- **`as const` / `satisfies` / `never`** — `as const` conserve les littéraux, `satisfies` valide la forme sans élargir, `never` donne une erreur de compilation quand un membre d'union n'est pas géré. *Préférer les unions littérales à `enum`.* *(avancé)*
-- **Composants polymorphes** — generic `C extends ElementType` avec `Omit<ComponentProps<C>, keyof Own>`. *Restreindre `as` pour l'accessibilité ou préférer `asChild`/des composants séparés.* *(avancé)*
-
-### Tests
-
-- **Tester le comportement, pas l'implémentation** — requêter par rôle/texte/label et interagir comme un utilisateur. *Les tests de détails d'implémentation cassent lors de refactors valides.*
+- **Tests** : Testing Library par rôle ; MSW pour l'API ; quelques parcours Playwright.
+- **A11y** : `button`, `label`, clavier, focus, contraste.
+- **i18n** : ISO-8601 UTC + fuseau du lieu ; `Intl`.
+- **XSS** : jamais de `dangerouslySetInnerHTML` non nettoyé. **CSRF** : `SameSite` + token. **Tokens** : cookie `HttpOnly` ou BFF.
+- **Build** : `tsc --noEmit` en CI ; les variables d'env frontend sont publiques.
+- **Next.js** : serveur par défaut, `'use client'` aux feuilles, les Server Actions sont des endpoints publics.
+- Les **micro-frontends** résolvent l'organisation des équipes, pas la vitesse.
+- **RTL** — cibler par rôle/label/texte ; `userEvent` ; `findBy*` pour l'asynchrone. *Les requêtes par rôle servent aussi de contrôle d'accessibilité.*
+- **MSW** — mocker le HTTP au niveau réseau ; réutiliser les handlers dans Storybook et en dev.
+- **Playwright/Cypress** — peu de parcours, données propres via l'API, sélecteurs robustes, attente automatique, un retry max.

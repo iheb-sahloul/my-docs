@@ -121,7 +121,7 @@ small service into a data breach of every bucket in the account.
 **Answer:** In **Secrets Manager** (rotation built in, for example for RDS passwords) or **SSM Parameter Store**
 SecureString (cheaper, for config and secrets without rotation), encrypted with **KMS**. The workload's role is allowed
 to read only its own secrets. They reach the app through ECS task-definition `secrets`, the Kubernetes External Secrets
-Operator or Secrets Store CSI driver ([Full Stack Q41](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes)), or Spring Cloud AWS reading them at
+Operator or Secrets Store CSI driver ([Full Stack Q54](fullstack-devops-k8s.md#application-secrets-managed-kubernetes-kubernetes)), or Spring Cloud AWS reading them at
 startup. Even better, avoid the secret altogether: **RDS IAM authentication** uses the role instead of a password.
 
 **Example:**
@@ -161,7 +161,7 @@ across AZs, tasks or pods spread across AZs, RDS Multi-AZ with automatic failove
 dependency such as one NAT Gateway. It protects against the failure of a data centre and is cheap. **Multi-region**
 protects against a regional outage or meets data-residency rules, but it's expensive and complex: data replication
 (Aurora Global Database, DynamoDB global tables), DNS failover with Route 53 health checks, and writes in two regions
-bring conflicts. Pick it from the RTO/RPO the business really needs ([System Design Q31](system-design.md#rto-rpo-disaster-recovery-planning)): often
+bring conflicts. Pick it from the RTO/RPO the business really needs ([System Design Q72](system-design.md#rto-rpo-disaster-recovery-planning)): often
 backups plus infrastructure as code that can rebuild in another region (pilot light) is enough.
 
 **Example:**
